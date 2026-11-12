@@ -9,14 +9,12 @@
 ## Commands
 
 ```sh
-go build ./...
-go test ./...
-go vet ./...
+make build
+make test
+make vet
+make bench
 
-# Apply migrations to the default data directory.
 go run ./cmd/budget migrate
-
-# Run the server.
 go run ./cmd/budget serve
 ```
 
@@ -29,6 +27,8 @@ To change styles, edit `web/styles/input.css` or the templates, then run:
 ```sh
 npm install
 npm run css
+# or
+make css-install
 ```
 
 ## Test data

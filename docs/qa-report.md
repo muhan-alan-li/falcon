@@ -178,6 +178,6 @@ File: `Makefile`. Targets:
 
 ## Gaps
 
-- `make css` was not run. The repository has no `node_modules` directory. The target needs `npm install` before the first run. The generated `web/static/app.css` is present.
+- `make css` needs `node_modules`. The final tree adds a `make css-install` target. The target runs `npm install`, then `npm run css`. The generated `web/static/app.css` is present and current.
 - The benchmark runs in process with `httptest`. It does not use a network socket. NFR-3 asks for handler time, so this method matches the requirement.
 - The manual smoke test used one account and the 4-row sample file. The automated test uses the same fixture.

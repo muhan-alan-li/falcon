@@ -18,6 +18,7 @@ The server owns the data. A client never opens the SQLite file.
 - `architecture.md` records the architecture decisions.
 - `docs/api.md` records the JSON API contract.
 - `docs/review.md` records the review findings.
+- `docs/qa-report.md` records the acceptance results.
 
 ## Repository layout
 
@@ -32,8 +33,20 @@ docs/                API contract and review notes
 ## Build
 
 ```sh
+make build
+# or
 go build -o budget ./cmd/budget
 ```
+
+## Test
+
+```sh
+make test
+make vet
+make bench
+```
+
+The full test suite and the performance result are in `docs/qa-report.md`.
 
 ## Use
 
