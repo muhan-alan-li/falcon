@@ -1,29 +1,45 @@
 {{define "content"}}
-<h1 class="mb-4 text-xl font-bold">Imports</h1>
-<div class="overflow-x-auto rounded bg-white shadow-sm">
-	<table class="min-w-full divide-y divide-slate-200 text-sm">
-		<thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-			<tr>
-				<th class="px-3 py-2">File</th>
-				<th class="px-3 py-2">Account</th>
-				<th class="px-3 py-2">Period</th>
-				<th class="px-3 py-2 text-right">Rows</th>
-				<th class="px-3 py-2">Imported</th>
-			</tr>
-		</thead>
-		<tbody class="divide-y divide-slate-100">
-			{{range .Imports}}
-			<tr>
-				<td class="px-3 py-2 font-medium">{{.FileName}}</td>
-				<td class="px-3 py-2">{{.AccountName}}</td>
-				<td class="px-3 py-2">{{if .PeriodStart}}{{.PeriodStart}} – {{.PeriodEnd}}{{else}}Not set{{end}}</td>
-				<td class="px-3 py-2 text-right">{{.RowCount}}</td>
-				<td class="px-3 py-2">{{.ImportedAt.Format "2006-01-02 15:04"}}</td>
-			</tr>
-			{{else}}
-			<tr><td colspan="5" class="px-3 py-8 text-center text-slate-500">No imports yet. Run the import command to add a statement.</td></tr>
-			{{end}}
-		</tbody>
-	</table>
+<section class="page-head">
+	<div>
+		<p class="eyebrow">History</p>
+		<h1 class="display">Imports</h1>
+		<p class="lede">Every file is recorded by hash. The app refuses the same content twice.</p>
+	</div>
+</section>
+
+<div class="table-card">
+	<div class="table-wrap">
+		<table class="data-table import-table">
+			<thead>
+				<tr>
+					<th>File</th>
+					<th>Account</th>
+					<th>Period</th>
+					<th class="cell-amount">Rows</th>
+					<th>Imported</th>
+				</tr>
+			</thead>
+			<tbody>
+				{{range .Imports}}
+				<tr>
+					<td><span class="source">{{.FileName}}</span></td>
+					<td>{{.AccountName}}</td>
+					<td class="cell-date">
+						{{if and .PeriodStart .PeriodEnd}}{{deref .PeriodStart}} – {{deref .PeriodEnd}}{{else if .PeriodStart}}{{deref .PeriodStart}}{{else if .PeriodEnd}}– {{deref .PeriodEnd}}{{else}}—{{end}}
+					</td>
+					<td class="cell-amount">{{.RowCount}}</td>
+					<td class="cell-date">{{.ImportedAt.Format "2006-01-02 15:04"}}</td>
+				</tr>
+				{{else}}
+				<tr>
+					<td colspan="5" class="empty">
+						<div class="empty-title">No imports</div>
+						Run the import command to add a statement.
+					</td>
+				</tr>
+				{{end}}
+			</tbody>
+		</table>
+	</div>
 </div>
 {{end}}

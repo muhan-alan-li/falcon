@@ -79,16 +79,15 @@ tailscale serve status
 
 Tailscale Serve proxies `127.0.0.1:8080`. The app must not bind the Tailscale address in this mode.
 
-## CSS
+## CSS and theme
 
-The repository commits `web/static/app.css`. The server embeds this file.
+The repository commits `web/static/app.css`. The server embeds this file. Manrope is vendored in `web/static/fonts/`.
+
+The colour family is a set of tokens at the top of `web/styles/input.css`. Change the tokens there. Do not change the component rules to change a colour.
 
 To change styles, edit `web/styles/input.css` or the templates, then run:
 
 ```sh
-npm install
-npm run css
-# or
 make css-install
 ```
 

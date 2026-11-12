@@ -86,6 +86,18 @@ func newServer(st *db.Store) (*server, error) {
 			}
 			return *p
 		},
+		"typelabel": func(t domain.AccountType) string {
+			switch t {
+			case domain.AccountChequing:
+				return "Chequing"
+			case domain.AccountSavings:
+				return "Savings"
+			case domain.AccountCreditCard:
+				return "Credit card"
+			default:
+				return string(t)
+			}
+		},
 		"row": func(labels []domain.LabelWithCount, tx domain.Transaction) rowData {
 			return rowData{Tx: tx, Labels: labels}
 		},

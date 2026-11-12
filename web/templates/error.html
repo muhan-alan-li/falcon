@@ -1,5 +1,12 @@
 {{define "content"}}
-<h1 class="mb-2 text-xl font-bold">{{.Title}}</h1>
-<p class="mb-4 text-slate-600">{{.Message}}</p>
-<a href="/transactions" class="text-sm text-slate-700 underline">Back to transactions</a>
+<section class="page-head error-page">
+	<div>
+		<p class="eyebrow">Error</p>
+		<h1 class="display">{{.Title}}</h1>
+		<p class="lede">{{.Message}}</p>
+		<div class="page-actions">
+			<a href="/transactions" class="btn btn-secondary">Back to transactions</a>
+		</div>
+	</div>
+</section>
 {{end}}

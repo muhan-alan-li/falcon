@@ -1,38 +1,63 @@
 {{define "content"}}
-<h1 class="mb-4 text-xl font-bold">Reports</h1>
-<form method="get" action="/reports" class="mb-4 flex flex-wrap items-end gap-3 rounded bg-white p-3 shadow-sm">
-	<label class="block text-sm font-medium">Month
-		<input type="month" name="month" value="{{.Month}}" required class="mt-1 block rounded border border-slate-300 px-2 py-1 text-sm">
-	</label>
-	<label class="block text-sm font-medium">Account
-		<select name="account_id" class="mt-1 block rounded border border-slate-300 px-2 py-1 text-sm">
-			<option value="">All accounts</option>
-			{{range .Accounts}}<option value="{{.ID}}"{{selstr $.AccountID (printf "%d" .ID)}}>{{.Name}}</option>{{end}}
-		</select>
-	</label>
-	<button type="submit" class="rounded bg-slate-800 px-3 py-1.5 text-sm font-semibold text-white hover:bg-slate-700">Show</button>
+<section class="page-head">
+	<div>
+		<p class="eyebrow">Monthly view</p>
+		<h1 class="display">Reports</h1>
+		<p class="lede">Net spend per label for one month. Refunds offset spend. Excluded rows stay out.</p>
+	</div>
+</section>
+
+<form method="get" action="/reports" class="panel">
+	<div class="filter-grid">
+		<label class="field">
+			<span class="field-label">Month</span>
+			<input type="month" name="month" value="{{.Month}}" required class="input">
+		</label>
+		<label class="field">
+			<span class="field-label">Account</span>
+			<select name="account_id" class="select">
+				<option value="">All accounts</option>
+				{{range .Accounts}}<option value="{{.ID}}"{{selstr $.AccountID (printf "%d" .ID)}}>{{.Name}}</option>{{end}}
+			</select>
+		</label>
+		<div class="filter-actions">
+			<button type="submit" class="btn btn-secondary">Show</button>
+		</div>
+	</div>
 </form>
-<p class="mb-3 text-sm text-slate-600">Net spend for {{.Month}}: <span class="font-semibold">{{money .Report.TotalSpendMinor}}</span></p>
-<div class="overflow-x-auto rounded bg-white shadow-sm">
-	<table class="min-w-full divide-y divide-slate-200 text-sm">
-		<thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-			<tr>
-				<th class="px-3 py-2">Label</th>
-				<th class="px-3 py-2 text-right">Net spend</th>
-				<th class="px-3 py-2 text-right">Transactions</th>
-			</tr>
-		</thead>
-		<tbody class="divide-y divide-slate-100">
-			{{range .Report.Rows}}
-			<tr>
-				<td class="px-3 py-2 font-medium">{{.LabelName}}</td>
-				<td class="px-3 py-2 text-right tabular-nums">{{money .SpendMinor}}</td>
-				<td class="px-3 py-2 text-right">{{.TransactionCount}}</td>
-			</tr>
-			{{else}}
-			<tr><td colspan="3" class="px-3 py-8 text-center text-slate-500">No spend in this month.</td></tr>
-			{{end}}
-		</tbody>
-	</table>
+
+<div class="report-total">
+	<span class="eyebrow">Net spend</span>
+	<span class="value">{{money .Report.TotalSpendMinor}}</span>
+</div>
+
+<div class="table-card">
+	<div class="table-wrap">
+		<table class="data-table">
+			<thead>
+				<tr>
+					<th>Label</th>
+					<th class="cell-amount">Net spend</th>
+					<th class="cell-amount">Transactions</th>
+				</tr>
+			</thead>
+			<tbody>
+				{{range .Report.Rows}}
+				<tr>
+					<td class="payee-link">{{.LabelName}}</td>
+					<td class="cell-amount amount">{{money .SpendMinor}}</td>
+					<td class="cell-amount">{{.TransactionCount}}</td>
+				</tr>
+				{{else}}
+				<tr>
+					<td colspan="3" class="empty">
+						<div class="empty-title">No spend</div>
+						No transactions in this month.
+					</td>
+				</tr>
+				{{end}}
+			</tbody>
+		</table>
+	</div>
 </div>
 {{end}}
