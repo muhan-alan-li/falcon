@@ -1,6 +1,6 @@
 # Architecture
 
-Status: accepted draft v0.2. This document records the architecture decisions for the Budget project.
+Status: accepted v0.2. This document records the architecture decisions for the Budget project.
 
 Version 0.2 adds the API contract, the configuration contract, the security rule for browser mutations, and the test strategy. The API contract is in `docs/api.md`.
 

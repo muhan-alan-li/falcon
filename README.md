@@ -61,4 +61,4 @@ Open `http://127.0.0.1:8080`.
 
 ## Status
 
-Version 0.1 is in development. See `requirements.md` for the scope.
+Version 0.1 is complete. It imports Amex Canada CSV files, stores transactions, supports labels and review, and serves the web client. See `requirements.md` for the scope.

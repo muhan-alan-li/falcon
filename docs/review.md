@@ -1,6 +1,6 @@
 # Review of requirements and architecture
 
-Status: review of draft v0.1. Date: 2026-11-12.
+Status: closed. Review of draft v0.1. Date: 2026-11-12.
 
 ## Verdict
 

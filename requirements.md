@@ -1,6 +1,6 @@
 # Requirements
 
-Status: draft v0.2. Scope: first usable version.
+Status: accepted v0.2. Scope: first usable version. Implemented in version 0.1.
 
 Version 0.2 records the decisions from `docs/review.md`. The API contract is in `docs/api.md`.
 
