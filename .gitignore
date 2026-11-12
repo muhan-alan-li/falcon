@@ -1,0 +1,28 @@
+# Personal data. Never commit statements.
+samples/
+activity*.csv
+
+# Local databases and app data
+data/
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+
+# Build output
+/budget
+
+# Node
+node_modules/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
