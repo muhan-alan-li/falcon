@@ -110,4 +110,4 @@ Without Make, use the binary:
 
 Version 0.1 is complete. It imports Amex Canada CSV files, stores transactions, supports labels and review, and serves the web client.
 
-The dashboard shows the latest completed statement period. It includes cash flow, expenses by label, budget status, top merchants, and recent transactions. See `requirements.md` for the scope.
+The dashboard shows the latest completed statement period in one framed panel. It includes cash flow, expenses by label, budget status, and top merchants. See `requirements.md` for the scope.

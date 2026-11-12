@@ -235,7 +235,7 @@ func (s *Store) Dashboard(ctx context.Context, start, end string) (domain.Dashbo
 			AND amount_minor < 0
 		GROUP BY payee
 		ORDER BY SUM(-amount_minor) DESC, payee ASC
-		LIMIT 5`, start, end)
+		LIMIT 3`, start, end)
 	if err != nil {
 		return domain.Dashboard{}, mapErr(err)
 	}

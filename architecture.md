@@ -79,7 +79,7 @@ Money is `int64` minor units. Dates are `YYYY-MM-DD` text. Timestamps are RFC 33
 - Pages use Go `html/template` and HTMX. Tailwind CSS defines the visual design.
 - CSS is generated from the templates and committed. The binary embeds templates and static files. The app uses no CDN.
 - Pages: dashboard, transactions, labels, budgets, accounts, monthly report, and imports.
-- The dashboard defaults to the latest completed statement period. It shows cash flow, expenses by label, budget status, top merchants, and recent transactions.
+- The dashboard defaults to the latest completed statement period. It shows cash flow, expenses by label, budget status, and top merchants in one framed panel.
 - Transactions support filters, paging, totals, label changes, exclude, create, edit, and delete.
 - HTMX requests return partials for row and table updates.
 

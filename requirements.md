@@ -58,7 +58,7 @@ Data stays on the machine. Version 0.1 has no cloud service, no multi-user acces
 - **DASH-2** The dashboard shows money in, money out, net, daily average, transaction count, and charge count.
 - **DASH-3** The dashboard shows expenses by label with the share of total expenses, the budget, and the remaining or over-budget amount.
 - **DASH-4** The dashboard shows total period budget, spend in budgeted labels, spend in labels without a budget, and the count and amount over budget.
-- **DASH-5** The dashboard shows the top merchants by charges and the latest transactions in the period.
+- **DASH-5** The dashboard shows the top three merchants by charges.
 - **DASH-6** Version 0.1 does not convert currencies. Dashboard totals assume one currency.
 
 ## Budgets

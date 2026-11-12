@@ -1,9 +1,9 @@
 {{define "content"}}
-<section class="page-head">
+<section class="page-head dashboard-page-head">
 	<div>
 		<p class="eyebrow">Dashboard</p>
 		<h1 class="display">Overview</h1>
-		<p class="lede">The latest completed statement period, at a glance. Totals omit excluded and deleted rows.</p>
+		<p class="lede">Latest completed statement. Totals omit excluded and deleted rows.</p>
 	</div>
 	<div class="page-actions">
 		<a href="/budgets" class="btn btn-secondary">Edit budgets</a>
@@ -22,6 +22,7 @@
 	</div>
 </div>
 {{else}}
+<div class="dashboard-frame">
 <div class="period-bar">
 	<div>
 		<p class="eyebrow">{{if .IsLatest}}Latest completed statement{{else}}Selected statement period{{end}}</p>
@@ -63,7 +64,7 @@
 </div>
 
 <div class="dashboard-grid">
-	<section class="card dashboard-main">
+	<section class="dashboard-section dashboard-main">
 		<div class="panel-head">
 			<div>
 				<p class="eyebrow">Breakdown</p>
@@ -104,7 +105,7 @@
 	</section>
 
 	<aside class="dashboard-side">
-		<section class="card">
+		<section class="dashboard-section">
 			<div class="panel-head">
 				<div>
 					<p class="eyebrow">Plan</p>
@@ -135,7 +136,7 @@
 			{{end}}
 		</section>
 
-		<section class="card">
+		<section class="dashboard-section">
 			<div class="panel-head">
 				<div>
 					<p class="eyebrow">Top</p>
@@ -159,38 +160,6 @@
 	</aside>
 </div>
 
-<section class="card recent-card">
-	<div class="panel-head">
-		<div>
-			<p class="eyebrow">Latest</p>
-			<h2 class="section-title">Recent transactions</h2>
-		</div>
-		<a href="/transactions" class="link-small">View all</a>
-	</div>
-	<div class="table-wrap">
-		<table class="data-table dashboard-table">
-			<thead>
-				<tr>
-					<th>Date</th>
-					<th>Payee</th>
-					<th>Label</th>
-					<th class="cell-amount">Amount</th>
-				</tr>
-			</thead>
-			<tbody>
-				{{range .D.Recent}}
-				<tr>
-					<td class="cell-date">{{.PostedOn}}</td>
-					<td class="payee-link">{{.Payee}}</td>
-					<td>{{if .LabelName}}{{deref .LabelName}}{{else}}<span class="muted">No label</span>{{end}}</td>
-					<td class="cell-amount amount{{if gt .AmountMinor 0}} is-positive{{end}}">{{money .AmountMinor}}</td>
-				</tr>
-				{{else}}
-				<tr><td colspan="4" class="empty"><div class="empty-title">No transactions</div>No transactions in this period.</td></tr>
-				{{end}}
-			</tbody>
-		</table>
-	</div>
-</section>
+</div>
 {{end}}
 {{end}}
