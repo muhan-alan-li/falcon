@@ -7,7 +7,7 @@ Implement the server-rendered web client with HTMX and Tailwind in `internal/web
 ## Read first
 
 - `AGENTS.md`
-- `architecture.md`, section 5
+- `architecture.md`, section `Web client`
 - `requirements.md`
 - `docs/api.md`
 - `internal/db/` all files

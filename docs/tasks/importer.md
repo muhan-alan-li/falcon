@@ -7,7 +7,7 @@ Implement the `amex_ca` parser in `internal/importer/amex.go`.
 ## Read first
 
 - `AGENTS.md`
-- `requirements.md`, section `Import profiles`
+- `requirements.md`, section `Amex Canada profile`
 - `internal/importer/importer.go`
 - `internal/domain/models.go`
 - `internal/domain/money.go`
