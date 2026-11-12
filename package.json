@@ -1,0 +1,12 @@
+{
+  "name": "budget",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "css": "tailwindcss -i ./web/styles/input.css -o ./web/static/app.css --minify"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.1.14",
+    "tailwindcss": "^4.1.14"
+  }
+}
