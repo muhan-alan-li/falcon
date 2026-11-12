@@ -1,0 +1,27 @@
+{{define "layout"}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>{{.Title}} · Budget</title>
+	<link rel="stylesheet" href="/static/app.css">
+	<script src="/static/htmx.min.js" defer></script>
+</head>
+<body class="min-h-screen bg-slate-100 text-slate-900">
+	<header class="bg-slate-800 text-white">
+		<nav class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3">
+			<a href="/transactions" class="mr-2 text-lg font-bold">Budget</a>
+			<a href="/transactions" class="{{if eq .Nav "transactions"}}font-bold underline{{else}}text-slate-300 hover:text-white{{end}}">Transactions</a>
+			<a href="/labels" class="{{if eq .Nav "labels"}}font-bold underline{{else}}text-slate-300 hover:text-white{{end}}">Labels</a>
+			<a href="/accounts" class="{{if eq .Nav "accounts"}}font-bold underline{{else}}text-slate-300 hover:text-white{{end}}">Accounts</a>
+			<a href="/reports" class="{{if eq .Nav "reports"}}font-bold underline{{else}}text-slate-300 hover:text-white{{end}}">Reports</a>
+			<a href="/imports" class="{{if eq .Nav "imports"}}font-bold underline{{else}}text-slate-300 hover:text-white{{end}}">Imports</a>
+		</nav>
+	</header>
+	<main class="mx-auto max-w-6xl px-4 py-6">
+{{template "content" .}}
+	</main>
+</body>
+</html>
+{{end}}

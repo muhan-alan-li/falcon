@@ -1,0 +1,40 @@
+{{define "content"}}
+<h1 class="mb-4 text-xl font-bold">{{.Heading}}</h1>
+{{if .Error}}<div class="mb-4 rounded border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{{.Error}}</div>{{end}}
+<form method="post" action="{{.Action}}" class="grid max-w-2xl gap-4 rounded bg-white p-4 shadow-sm sm:grid-cols-2">
+	<label class="block text-sm font-medium">Account
+		<select name="account_id" required class="mt-1 block w-full rounded border border-slate-300 px-2 py-1">
+			<option value="">Select an account</option>
+			{{range .Accounts}}<option value="{{.ID}}"{{if eq $.Tx.AccountID .ID}} selected{{end}}>{{.Name}} ({{.Currency}})</option>{{end}}
+		</select>
+	</label>
+	<label class="block text-sm font-medium">Posted on
+		<input type="date" name="posted_on" value="{{.Tx.PostedOn}}" required class="mt-1 block w-full rounded border border-slate-300 px-2 py-1">
+	</label>
+	<label class="block text-sm font-medium">Transacted on
+		<input type="date" name="transacted_on" value="{{deref .Tx.TransactedOn}}" class="mt-1 block w-full rounded border border-slate-300 px-2 py-1">
+	</label>
+	<label class="block text-sm font-medium">Amount
+		<input type="text" name="amount" value="{{.Amount}}" inputmode="decimal" placeholder="-12.34" required class="mt-1 block w-full rounded border border-slate-300 px-2 py-1">
+	</label>
+	<label class="block text-sm font-medium">Payee
+		<input type="text" name="payee" value="{{.Tx.Payee}}" required maxlength="200" class="mt-1 block w-full rounded border border-slate-300 px-2 py-1">
+	</label>
+	<label class="block text-sm font-medium">Memo
+		<input type="text" name="memo" value="{{.Tx.Memo}}" maxlength="500" class="mt-1 block w-full rounded border border-slate-300 px-2 py-1">
+	</label>
+	<label class="block text-sm font-medium">Label
+		<select name="label_id" class="mt-1 block w-full rounded border border-slate-300 px-2 py-1">
+			<option value="">No label</option>
+			{{range .Labels}}<option value="{{.ID}}"{{if eqint $.Tx.LabelID .ID}} selected{{end}}>{{.Name}}</option>{{end}}
+		</select>
+	</label>
+	<label class="flex items-center gap-2 text-sm font-medium">
+		<input type="checkbox" name="excluded" value="1" class="h-4 w-4"{{if .Tx.Excluded}} checked{{end}}> Excluded
+	</label>
+	<div class="flex items-center gap-3 sm:col-span-2">
+		<button type="submit" class="rounded bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700">Save</button>
+		<a href="/transactions" class="text-sm text-slate-600 underline">Cancel</a>
+	</div>
+</form>
+{{end}}

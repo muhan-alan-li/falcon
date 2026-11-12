@@ -1,0 +1,48 @@
+{{define "content"}}
+<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+	<h1 class="text-xl font-bold">Transactions</h1>
+	<a href="/transactions/new" class="rounded bg-slate-800 px-3 py-1.5 text-sm font-semibold text-white hover:bg-slate-700">New transaction</a>
+</div>
+<form id="filters" method="get" action="/transactions" hx-get="/transactions/rows" hx-target="#table-region" hx-swap="outerHTML" class="mb-4 flex flex-wrap items-end gap-3 rounded bg-white p-3 shadow-sm">
+	<label class="block text-sm font-medium">Account
+		<select name="account_id" class="mt-1 block rounded border border-slate-300 px-2 py-1 text-sm">
+			<option value="">All accounts</option>
+			{{range .Accounts}}<option value="{{.ID}}"{{selstr $.Filter.AccountID (printf "%d" .ID)}}>{{.Name}}</option>{{end}}
+		</select>
+	</label>
+	<label class="block text-sm font-medium">Label
+		<select name="label_id" class="mt-1 block rounded border border-slate-300 px-2 py-1 text-sm">
+			<option value="">All labels</option>
+			{{range .Labels}}<option value="{{.ID}}"{{selstr $.Filter.LabelID (printf "%d" .ID)}}>{{.Name}}</option>{{end}}
+		</select>
+	</label>
+	<label class="flex items-center gap-1 text-sm font-medium"><input type="checkbox" name="unlabeled" value="1" class="h-4 w-4"{{if .Filter.Unlabeled}} checked{{end}}> Unlabeled</label>
+	<label class="block text-sm font-medium">Excluded
+		<select name="excluded" class="mt-1 block rounded border border-slate-300 px-2 py-1 text-sm">
+			<option value="">All</option>
+			<option value="false"{{selstr $.Filter.Excluded "false"}}>Included</option>
+			<option value="true"{{selstr $.Filter.Excluded "true"}}>Excluded</option>
+		</select>
+	</label>
+	<label class="block text-sm font-medium">From
+		<input type="date" name="from" value="{{.Filter.From}}" class="mt-1 block rounded border border-slate-300 px-2 py-1 text-sm">
+	</label>
+	<label class="block text-sm font-medium">To
+		<input type="date" name="to" value="{{.Filter.To}}" class="mt-1 block rounded border border-slate-300 px-2 py-1 text-sm">
+	</label>
+	<label class="block text-sm font-medium">Search
+		<input type="search" name="q" value="{{.Filter.Q}}" class="mt-1 block rounded border border-slate-300 px-2 py-1 text-sm">
+	</label>
+	<label class="block text-sm font-medium">Sort
+		<select name="sort" class="mt-1 block rounded border border-slate-300 px-2 py-1 text-sm">
+			<option value="date_desc"{{selstr $.Filter.Sort "date_desc"}}>Date, newest first</option>
+			<option value="date_asc"{{selstr $.Filter.Sort "date_asc"}}>Date, oldest first</option>
+			<option value="amount_desc"{{selstr $.Filter.Sort "amount_desc"}}>Amount, high to low</option>
+			<option value="amount_asc"{{selstr $.Filter.Sort "amount_asc"}}>Amount, low to high</option>
+		</select>
+	</label>
+	<button type="submit" class="rounded bg-slate-800 px-3 py-1.5 text-sm font-semibold text-white hover:bg-slate-700">Filter</button>
+	<a href="/transactions" class="text-sm text-slate-600 underline">Clear</a>
+</form>
+{{template "table-region" .}}
+{{end}}

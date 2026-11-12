@@ -1,0 +1,43 @@
+{{define "content"}}
+<h1 class="mb-4 text-xl font-bold">Labels</h1>
+{{if .Error}}<div class="mb-4 rounded border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{{.Error}}</div>{{end}}
+<form method="post" action="/labels" class="mb-4 flex flex-wrap items-end gap-3 rounded bg-white p-3 shadow-sm">
+	<label class="block text-sm font-medium">New label
+		<input type="text" name="name" value="{{.Name}}" required maxlength="60" class="mt-1 block rounded border border-slate-300 px-2 py-1 text-sm">
+	</label>
+	<button type="submit" class="rounded bg-slate-800 px-3 py-1.5 text-sm font-semibold text-white hover:bg-slate-700">Create label</button>
+</form>
+<div class="overflow-x-auto rounded bg-white shadow-sm">
+	<table class="min-w-full divide-y divide-slate-200 text-sm">
+		<thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+			<tr>
+				<th class="px-3 py-2">Name</th>
+				<th class="px-3 py-2">Transactions</th>
+				<th class="px-3 py-2"></th>
+				<th class="px-3 py-2"></th>
+			</tr>
+		</thead>
+		<tbody class="divide-y divide-slate-100">
+			{{range .Labels}}
+			<tr>
+				<td class="px-3 py-2">
+					<form method="post" action="/labels/{{.ID}}/rename" class="flex flex-wrap items-center gap-2">
+						<input type="text" name="name" value="{{.Name}}" required maxlength="60" class="rounded border border-slate-300 px-2 py-1 text-sm">
+						<button type="submit" class="rounded border border-slate-300 px-2 py-1 text-xs hover:bg-slate-100">Rename</button>
+					</form>
+				</td>
+				<td class="px-3 py-2">{{.TransactionCount}}</td>
+				<td class="px-3 py-2"><a href="/transactions?label_id={{.ID}}" class="text-xs underline">View transactions</a></td>
+				<td class="px-3 py-2 text-right">
+					<form method="post" action="/labels/{{.ID}}/delete" hx-confirm="Delete this label? The transactions stay.">
+						<button type="submit" class="text-xs text-red-700 underline">Delete</button>
+					</form>
+				</td>
+			</tr>
+			{{else}}
+			<tr><td colspan="4" class="px-3 py-8 text-center text-slate-500">No labels yet. Create one above.</td></tr>
+			{{end}}
+		</tbody>
+	</table>
+</div>
+{{end}}

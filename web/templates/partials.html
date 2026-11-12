@@ -1,0 +1,60 @@
+{{define "table-region"}}
+<div id="table-region" class="space-y-3">
+	<p class="text-sm text-slate-600">Showing {{len .Page.Transactions}} of {{.Page.TotalCount}} transactions. Total: <span class="font-semibold">{{money .Page.TotalMinor}}</span> (excluded rows omitted).</p>
+	<form id="bulk-delete" method="post" action="/transactions/bulk-delete" hx-post="/transactions/bulk-delete" hx-target="#table-region" hx-swap="outerHTML" hx-confirm="Delete the selected transactions?"></form>
+	<div class="overflow-x-auto rounded bg-white shadow-sm">
+		<table class="min-w-full divide-y divide-slate-200 text-sm">
+			<thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+				<tr>
+					<th class="px-3 py-2"></th>
+					<th class="px-3 py-2">Date</th>
+					<th class="px-3 py-2">Payee</th>
+					<th class="px-3 py-2 text-right">Amount</th>
+					<th class="px-3 py-2">Account</th>
+					<th class="px-3 py-2">Label</th>
+					<th class="px-3 py-2">Excluded</th>
+					<th class="px-3 py-2"></th>
+				</tr>
+			</thead>
+			<tbody class="divide-y divide-slate-100">
+				{{range .Page.Transactions}}{{template "transaction-row" (row $.Labels .)}}{{else}}
+				<tr><td colspan="8" class="px-3 py-8 text-center text-slate-500">No transactions match this filter.</td></tr>
+				{{end}}
+			</tbody>
+		</table>
+	</div>
+	<div class="flex flex-wrap items-center gap-3 text-sm">
+		{{if .HasPrev}}<a href="{{.Filter.URL .PrevOffset}}" hx-get="{{.Filter.RowsURL .PrevOffset}}" hx-target="#table-region" hx-swap="outerHTML" class="underline">Previous</a>{{end}}
+		<span class="text-slate-600">Rows {{.RowStart}}–{{.RowEnd}}</span>
+		{{if .HasNext}}<a href="{{.Filter.URL .NextOffset}}" hx-get="{{.Filter.RowsURL .NextOffset}}" hx-target="#table-region" hx-swap="outerHTML" class="underline">Next</a>{{end}}
+		<button type="submit" form="bulk-delete" class="rounded bg-red-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-600">Delete selected</button>
+	</div>
+</div>
+{{end}}
+
+{{define "transaction-row"}}
+<tr id="tx-{{.Tx.ID}}" class="{{if .Tx.Excluded}}bg-slate-50 text-slate-400{{end}}">
+	<td class="px-3 py-2"><input type="checkbox" name="ids" value="{{.Tx.ID}}" form="bulk-delete" class="h-4 w-4"></td>
+	<td class="whitespace-nowrap px-3 py-2">{{.Tx.PostedOn}}</td>
+	<td class="px-3 py-2">
+		<a href="/transactions/{{.Tx.ID}}/edit" class="font-medium underline">{{.Tx.Payee}}</a>
+		{{if .Tx.Memo}}<div class="text-xs text-slate-500">{{.Tx.Memo}}</div>{{end}}
+	</td>
+	<td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{money .Tx.AmountMinor}}</td>
+	<td class="px-3 py-2">{{.Tx.AccountName}}</td>
+	<td class="px-3 py-2">
+		<select name="label_id" hx-post="/transactions/{{.Tx.ID}}/label" hx-trigger="change" hx-target="closest tr" hx-swap="outerHTML" class="rounded border border-slate-300 bg-white px-2 py-1 text-sm">
+			<option value="">No label</option>
+			{{range .Labels}}<option value="{{.ID}}"{{if eqint $.Tx.LabelID .ID}} selected{{end}}>{{.Name}}</option>{{end}}
+		</select>
+	</td>
+	<td class="px-3 py-2">
+		<button type="button" hx-post="/transactions/{{.Tx.ID}}/exclude" hx-target="closest tr" hx-swap="outerHTML" class="rounded border border-slate-300 px-2 py-1 text-xs hover:bg-slate-100">{{if .Tx.Excluded}}Include{{else}}Exclude{{end}}</button>
+	</td>
+	<td class="px-3 py-2 text-right">
+		<form method="post" action="/transactions/{{.Tx.ID}}/delete" hx-post="/transactions/{{.Tx.ID}}/delete" hx-target="#table-region" hx-swap="outerHTML" hx-confirm="Delete this transaction?">
+			<button type="submit" class="text-xs text-red-700 underline">Delete</button>
+		</form>
+	</td>
+</tr>
+{{end}}
