@@ -46,6 +46,39 @@ make export OUT=transactions.csv
 make backup BACKUP_OUT=backup.db
 ```
 
+## Tailnet access
+
+`make tailnet` binds the server to the Tailscale IPv4 address. The target prints the address.
+
+```sh
+make tailnet
+make status
+make stop
+```
+
+Override the port with `TAILNET_PORT`:
+
+```sh
+make tailnet TAILNET_PORT=8090
+```
+
+For HTTPS through Tailscale Serve, set the operator role one time:
+
+```sh
+sudo tailscale set --operator=$USER
+```
+
+Then run:
+
+```sh
+make stop
+make start
+tailscale serve --bg --https=443 http://127.0.0.1:8080
+tailscale serve status
+```
+
+Tailscale Serve proxies `127.0.0.1:8080`. The app must not bind the Tailscale address in this mode.
+
 ## CSS
 
 The repository commits `web/static/app.css`. The server embeds this file.

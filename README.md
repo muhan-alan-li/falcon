@@ -64,6 +64,44 @@ To run in the foreground, use `make run`.
 
 Open `http://127.0.0.1:8080`.
 
+## Tailnet access
+
+Use the `make tailnet` target. The target binds the server to the Tailscale address.
+
+```sh
+make tailnet
+make status
+```
+
+The command prints the Tailscale address. Use the Tailscale IP or the MagicDNS name from a tailnet device:
+
+```text
+http://100.x.y.z:8080
+http://<host>.<tailnet>.ts.net:8080
+```
+
+The app has no login. Tailscale controls access to the app. Restrict access with Tailscale ACLs.
+
+### Optional HTTPS with Tailscale Serve
+
+Tailscale Serve needs the operator role. Run this one-time command:
+
+```sh
+sudo tailscale set --operator=$USER
+```
+
+Then serve the local port with HTTPS:
+
+```sh
+make stop
+make start
+tailscale serve --bg --https=443 http://127.0.0.1:8080
+```
+
+Open `https://<host>.<tailnet>.ts.net`.
+
+Use either `make tailnet` or Tailscale Serve. Do not use both at the same time. Tailscale Serve expects the app on `127.0.0.1`.
+
 Run `make help` to list all targets. Override `DATA_DIR` and `ADDR` when necessary:
 
 ```sh
