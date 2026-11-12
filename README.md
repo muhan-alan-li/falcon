@@ -50,14 +50,34 @@ The full test suite and the performance result are in `docs/qa-report.md`.
 
 ## Use
 
+On this machine, use the Makefile:
+
+```sh
+make account          # First time only. Creates the default Amex account.
+make import FILE=activity.csv ACCOUNT=Amex
+make start            # Starts the server in the background.
+make status
+make stop
+```
+
+To run in the foreground, use `make run`.
+
+Open `http://127.0.0.1:8080`.
+
+Run `make help` to list all targets. Override `DATA_DIR` and `ADDR` when necessary:
+
+```sh
+make start DATA_DIR=./data ADDR=127.0.0.1:8090
+```
+
+Without Make, use the binary:
+
 ```sh
 ./budget migrate
 ./budget account add --name Amex --type credit_card --currency CAD
 ./budget import --file activity.csv --account Amex --profile amex_ca
 ./budget serve
 ```
-
-Open `http://127.0.0.1:8080`.
 
 ## Status
 
