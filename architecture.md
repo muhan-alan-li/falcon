@@ -46,6 +46,7 @@ transactions(id, account_id, external_id, posted_on, transacted_on,
              amount_minor, currency, payee, memo, label_id, excluded,
              deleted_at, source_import_id, created_at, updated_at)
 labels(id, name, created_at)
+budgets(label_id, amount_minor, updated_at)
 ```
 
 Rules:
@@ -54,6 +55,7 @@ Rules:
 - `accounts.type` is `chequing`, `savings`, or `credit_card`. Currency has three letters.
 - `imports.sha256` is unique. Account foreign keys use `RESTRICT`.
 - `transactions.label_id` uses `ON DELETE SET NULL`.
+- `budgets.label_id` is the primary key and uses `ON DELETE CASCADE`. The amount is zero or more.
 - Delete is a tombstone in `deleted_at`. Normal queries hide deleted rows.
 - No unique index exists on transactions or on `external_id` in version 0.1.
 
@@ -68,12 +70,16 @@ Money is `int64` minor units. Dates are `YYYY-MM-DD` text. Timestamps are RFC 33
 - A duplicate hash stops the import with the file, account, short hash, and first import date.
 - The period is optional. The database stores NULL when the user omits it.
 - Row dedupe is not present. A later automatic download version adds it.
+- A completed statement period ends before today. The dashboard uses these periods for its selector.
+- Budgets are monthly amounts per label. The dashboard multiplies the amount by the calendar months in the selected period.
+- Dashboard totals do not convert currency. The user must keep one currency across the accounts that feed one dashboard.
 
 ## Web client
 
 - Pages use Go `html/template` and HTMX. Tailwind CSS defines the visual design.
 - CSS is generated from the templates and committed. The binary embeds templates and static files. The app uses no CDN.
-- Pages: transactions, labels, accounts, monthly report, and imports.
+- Pages: dashboard, transactions, labels, budgets, accounts, monthly report, and imports.
+- The dashboard defaults to the latest completed statement period. It shows cash flow, expenses by label, budget status, top merchants, and recent transactions.
 - Transactions support filters, paging, totals, label changes, exclude, create, edit, and delete.
 - HTMX requests return partials for row and table updates.
 

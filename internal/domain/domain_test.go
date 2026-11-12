@@ -56,3 +56,28 @@ func TestValidateAccount(t *testing.T) {
 		t.Fatalf("want validation error, got %v", err)
 	}
 }
+
+func TestParseMoneyInput(t *testing.T) {
+	cases := []struct {
+		in   string
+		want int64
+		ok   bool
+	}{
+		{"200", 20000, true},
+		{"200.5", 20050, true},
+		{"200.50", 20050, true},
+		{"0", 0, true},
+		{"-10", -1000, true},
+		{"", 0, false},
+		{"1.234", 0, false},
+	}
+	for _, c := range cases {
+		got, err := domain.ParseMoneyInput(c.in)
+		if c.ok && (err != nil || got != c.want) {
+			t.Errorf("ParseMoneyInput(%q) = %d, %v; want %d", c.in, got, err, c.want)
+		}
+		if !c.ok && err == nil {
+			t.Errorf("ParseMoneyInput(%q) should fail", c.in)
+		}
+	}
+}

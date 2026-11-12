@@ -16,8 +16,10 @@
 		<div class="shell header-inner">
 			<a href="/transactions" class="brand">Budget</a>
 			<nav class="site-nav" aria-label="Main">
+				<a href="/dashboard" class="{{if eq .Nav "dashboard"}}is-active{{end}}">Dashboard</a>
 				<a href="/transactions" class="{{if eq .Nav "transactions"}}is-active{{end}}">Transactions</a>
 				<a href="/labels" class="{{if eq .Nav "labels"}}is-active{{end}}">Labels</a>
+				<a href="/budgets" class="{{if eq .Nav "budgets"}}is-active{{end}}">Budgets</a>
 				<a href="/accounts" class="{{if eq .Nav "accounts"}}is-active{{end}}">Accounts</a>
 				<a href="/reports" class="{{if eq .Nav "reports"}}is-active{{end}}">Reports</a>
 				<a href="/imports" class="{{if eq .Nav "imports"}}is-active{{end}}">Imports</a>

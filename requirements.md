@@ -13,7 +13,9 @@ Data stays on the machine. Version 0.1 has no cloud service, no multi-user acces
 - **Account:** a bank or card account with one currency.
 - **Statement:** one CSV file for one account and one period.
 - **Transaction:** one money movement on one account.
-- **Label:** a name that groups transactions. Labels are the base for budget categories later.
+- **Label:** a name that groups transactions. Labels are the base for budget categories.
+- **Budget:** a monthly spending limit for one label.
+- **Statement period:** the start and end date of one import.
 - **Import:** one recorded CSV file and its metadata.
 
 ## Import
@@ -49,6 +51,22 @@ Data stays on the machine. Version 0.1 has no cloud service, no multi-user acces
 - **RPT-1** The user can filter by account, label, date range, free text, unlabeled rows, and excluded rows.
 - **RPT-2** The list shows a total for the current filter. The total omits excluded rows.
 - **RPT-3** The user can see net spend per label for one month. Net spend is the sum of `-amount_minor` for rows that are not deleted and not excluded. A refund offsets spend. Rows with no label form one group.
+
+## Dashboard
+
+- **DASH-1** The dashboard shows the latest completed statement period by default. A completed period ends before today. The user can select another completed period.
+- **DASH-2** The dashboard shows money in, money out, net, daily average, transaction count, and charge count.
+- **DASH-3** The dashboard shows expenses by label with the share of total expenses, the budget, and the remaining or over-budget amount.
+- **DASH-4** The dashboard shows total period budget, spend in budgeted labels, spend in labels without a budget, and the count and amount over budget.
+- **DASH-5** The dashboard shows the top merchants by charges and the latest transactions in the period.
+- **DASH-6** Version 0.1 does not convert currencies. Dashboard totals assume one currency.
+
+## Budgets
+
+- **BUD-1** The user can set or clear one monthly budget for each label.
+- **BUD-2** The period budget is the monthly budget times the number of calendar months in the statement period.
+- **BUD-3** The budget comparison uses charges. A charge is a negative amount that is not deleted and not excluded.
+- **BUD-4** The app compares budget spend per label. The app does not roll unused budget into the next period.
 
 ## Accounts
 
@@ -92,4 +110,4 @@ The database has no unique index on `external_id` or on the transaction rows. Th
 
 Automatic download adds row dedupe. The Amex `Reference` is the dedupe key, after a check that the reference survives a second download. A BMO profile needs its own sign rule.
 
-Budget envelopes, charts, transfers, a mobile app, multi-user access, currency conversion, and public internet exposure are out of scope.
+Envelope budgets with rollover, charts, transfers, a mobile app, multi-user access, currency conversion, and public internet exposure are out of scope.

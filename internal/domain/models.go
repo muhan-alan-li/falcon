@@ -120,3 +120,57 @@ type SpendReport struct {
 	Rows            []SpendRow `json:"rows"`
 	TotalSpendMinor int64      `json:"total_spend_minor"`
 }
+
+type Period struct {
+	Start string `json:"start"`
+	End   string `json:"end"`
+}
+
+type Budget struct {
+	LabelID     int64     `json:"label_id"`
+	LabelName   string    `json:"label_name,omitempty"`
+	AmountMinor int64     `json:"amount_minor"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type CategorySpend struct {
+	LabelID            *int64 `json:"label_id"`
+	LabelName          string `json:"label_name"`
+	SpendMinor         int64  `json:"spend_minor"`
+	TransactionCount   int    `json:"transaction_count"`
+	MonthlyBudgetMinor *int64 `json:"monthly_budget_minor"`
+	PeriodBudgetMinor  *int64 `json:"period_budget_minor"`
+	RemainingMinor     *int64 `json:"remaining_minor"`
+	OverBudget         bool   `json:"over_budget"`
+	OverBudgetByMinor  int64  `json:"over_budget_by_minor"`
+	SharePct           int    `json:"share_pct"`
+}
+
+type MerchantSpend struct {
+	Payee            string `json:"payee"`
+	SpendMinor       int64  `json:"spend_minor"`
+	TransactionCount int    `json:"transaction_count"`
+}
+
+type Dashboard struct {
+	Period               *Period         `json:"period"`
+	Months               int             `json:"months"`
+	Days                 int             `json:"days"`
+	MoneyIn              int64           `json:"money_in"`
+	MoneyOut             int64           `json:"money_out"`
+	Net                  int64           `json:"net"`
+	TransactionCount     int             `json:"transaction_count"`
+	ExpenseCount         int             `json:"expense_count"`
+	AverageDaily         int64           `json:"average_daily"`
+	LargestExpense       int64           `json:"largest_expense"`
+	Categories           []CategorySpend `json:"categories"`
+	Merchants            []MerchantSpend `json:"merchants"`
+	Recent               []Transaction   `json:"recent"`
+	TotalBudgetMinor     int64           `json:"total_budget_minor"`
+	BudgetCount          int             `json:"budget_count"`
+	BudgetedSpendMinor   int64           `json:"budgeted_spend_minor"`
+	UnbudgetedSpendMinor int64           `json:"unbudgeted_spend_minor"`
+	BudgetPct            int             `json:"budget_pct"`
+	OverBudgetCount      int             `json:"over_budget_count"`
+	OverBudgetMinor      int64           `json:"over_budget_minor"`
+}

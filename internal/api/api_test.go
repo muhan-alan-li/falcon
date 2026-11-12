@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/muhan-alan-li/falcon/internal/api"
 	"github.com/muhan-alan-li/falcon/internal/db"
@@ -339,4 +341,101 @@ func TestBadJSONReturns400(t *testing.T) {
 func itoa(id int64) string {
 	b, _ := json.Marshal(id)
 	return string(b)
+}
+
+func TestDashboardAndBudgets(t *testing.T) {
+	st, h := newHandler(t)
+	ctx := context.Background()
+	acct := mustAccount(t, st, "Amex")
+	food := mustLabel(t, st, "Food")
+	if _, err := st.SetBudget(ctx, food.ID, 10000); err != nil {
+		t.Fatal(err)
+	}
+	end := time.Now().AddDate(0, 0, -1).Format(domain.DateLayout)
+	start := end
+	if _, err := st.CreateImport(ctx, domain.Import{
+		AccountID:   acct.ID,
+		FileName:    "period.csv",
+		StoredPath:  "imports/period.csv",
+		SHA256:      "api-period",
+		PeriodStart: &start,
+		PeriodEnd:   &end,
+		ImportedAt:  time.Now().UTC(),
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	mustTx(t, st, domain.Transaction{
+		AccountID: acct.ID, PostedOn: end, AmountMinor: -15000,
+		Payee: "Grocer", LabelID: &food.ID,
+	})
+
+	rec := doJSON(t, h, "GET", "/api/v1/dashboard", nil)
+	if rec.Code != 200 {
+		t.Fatalf("want 200 got %d: %s", rec.Code, rec.Body.String())
+	}
+	var d struct {
+		domain.Dashboard
+		Periods []domain.Period `json:"periods"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.Period == nil || d.MoneyOut != 15000 || len(d.Categories) != 1 {
+		t.Fatalf("unexpected dashboard: %+v", d)
+	}
+	if d.Categories[0].OverBudgetByMinor != 5000 || d.OverBudgetCount != 1 {
+		t.Fatalf("unexpected budget status: %+v", d.Categories[0])
+	}
+	if len(d.Periods) != 1 {
+		t.Fatalf("want one period, got %+v", d.Periods)
+	}
+
+	rec = doJSON(t, h, "GET", "/api/v1/budgets", nil)
+	if rec.Code != 200 {
+		t.Fatalf("want 200 got %d", rec.Code)
+	}
+	var budgets struct {
+		Budgets []domain.Budget `json:"budgets"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &budgets); err != nil {
+		t.Fatal(err)
+	}
+	if len(budgets.Budgets) != 1 || budgets.Budgets[0].AmountMinor != 10000 {
+		t.Fatalf("unexpected budgets: %+v", budgets)
+	}
+
+	path := "/api/v1/budgets/" + strconv.FormatInt(food.ID, 10)
+	rec = doJSON(t, h, "PUT", path, map[string]int64{"amount_minor": 20000})
+	if rec.Code != 200 {
+		t.Fatalf("want 200 got %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, "PUT", path, map[string]any{"amount_minor": nil})
+	if rec.Code != 204 {
+		t.Fatalf("want 204 got %d", rec.Code)
+	}
+	rec = doJSON(t, h, "PUT", path, map[string]int64{"amount_minor": -1})
+	if rec.Code != 400 {
+		t.Fatalf("want 400 got %d", rec.Code)
+	}
+	rec = doJSON(t, h, "DELETE", path, nil)
+	if rec.Code != 204 {
+		t.Fatalf("want 204 got %d", rec.Code)
+	}
+}
+
+func TestDashboardWithoutPeriod(t *testing.T) {
+	_, h := newHandler(t)
+	rec := doJSON(t, h, "GET", "/api/v1/dashboard", nil)
+	if rec.Code != 200 {
+		t.Fatalf("want 200 got %d", rec.Code)
+	}
+	var d struct {
+		Period *domain.Period `json:"period"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.Period != nil {
+		t.Fatalf("want no period, got %+v", d.Period)
+	}
 }

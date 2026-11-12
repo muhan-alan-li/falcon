@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/muhan-alan-li/falcon/internal/db"
 	"github.com/muhan-alan-li/falcon/internal/domain"
@@ -84,14 +85,17 @@ func (f fixture) post(t *testing.T, target string, values url.Values, htmx bool)
 	return rec
 }
 
-func TestRootRedirects(t *testing.T) {
+func TestRootDashboard(t *testing.T) {
 	f := newFixture(t)
 	rec := f.get(t, "/")
-	if rec.Code != http.StatusFound {
-		t.Fatalf("want 302, got %d", rec.Code)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d", rec.Code)
 	}
-	if loc := rec.Header().Get("Location"); loc != "/transactions" {
-		t.Fatalf("want /transactions, got %q", loc)
+	if !strings.Contains(rec.Body.String(), "Overview") {
+		t.Fatalf("dashboard not found in body")
+	}
+	if !strings.Contains(rec.Body.String(), "No completed statement period") {
+		t.Fatalf("empty period state not found")
 	}
 }
 
@@ -186,5 +190,91 @@ func TestReportsShowLabelName(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "Food") {
 		t.Fatalf("label name not found in report")
+	}
+}
+
+func TestDashboardWithCompletedPeriodAndBudgets(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	a := f.account(t, "Amex")
+	food := f.label(t, "Food")
+	if _, err := f.store.SetBudget(ctx, food.ID, 10000); err != nil {
+		t.Fatal(err)
+	}
+	end := time.Now().AddDate(0, 0, -1).Format(domain.DateLayout)
+	start := end
+	if _, err := f.store.CreateImport(ctx, domain.Import{
+		AccountID:   a.ID,
+		FileName:    "period.csv",
+		StoredPath:  "imports/period.csv",
+		SHA256:      "period-fixture",
+		PeriodStart: &start,
+		PeriodEnd:   &end,
+		ImportedAt:  time.Now().UTC(),
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := f.store.CreateTransaction(ctx, domain.Transaction{
+		AccountID: a.ID, PostedOn: end, AmountMinor: -15000,
+		Payee: "Grocer", LabelID: &food.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = tx
+	oldEnd := time.Now().AddDate(0, -2, 0).Format(domain.DateLayout)
+	oldStart := oldEnd
+	if _, err := f.store.CreateImport(ctx, domain.Import{
+		AccountID:   a.ID,
+		FileName:    "old.csv",
+		StoredPath:  "imports/old.csv",
+		SHA256:      "old-period-fixture",
+		PeriodStart: &oldStart,
+		PeriodEnd:   &oldEnd,
+		ImportedAt:  time.Now().UTC(),
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.CreateTransaction(ctx, domain.Transaction{
+		AccountID: a.ID, PostedOn: oldEnd, AmountMinor: -777,
+		Payee: "Old Store", LabelID: &food.ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec := f.get(t, "/dashboard")
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", rec.Code, body)
+	}
+	for _, want := range []string{"Latest completed statement", "Expenses by label", "Food", "Over by", "Merchants"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("dashboard missing %q", want)
+		}
+	}
+	rec = f.get(t, "/budgets")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Monthly budget") {
+		t.Fatalf("budgets page failed: %d", rec.Code)
+	}
+	rec = f.post(t, "/budgets", url.Values{
+		"budget_" + strconv.FormatInt(food.ID, 10): {"250.00"},
+	}, false)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("want 303, got %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = f.get(t, "/budgets")
+	if !strings.Contains(rec.Body.String(), "250.00") {
+		t.Fatalf("saved budget not found")
+	}
+
+	rec = f.get(t, "/dashboard?period="+url.QueryEscape(oldStart+"|"+oldEnd))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("selected period failed: %d", rec.Code)
+	}
+	body = rec.Body.String()
+	if !strings.Contains(body, "Selected statement period") {
+		t.Fatalf("selected period label not found")
+	}
+	if !strings.Contains(body, "7.77") {
+		t.Fatalf("selected period data not found")
 	}
 }

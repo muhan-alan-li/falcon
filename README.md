@@ -27,6 +27,8 @@ cmd/budget/          Command-line entry point
 internal/            Server code
 db/migrations/       SQL migrations
 web/                 Templates, styles, and static files
+deploy/              systemd user unit
+scripts/             Service start helper
 docs/                API contract and review notes
 ```
 
@@ -61,6 +63,8 @@ make stop
 ```
 
 The service starts at boot. It listens on `127.0.0.1:8080` and on the Tailscale address on the same port. `make status` prints both addresses.
+
+Open `/dashboard` for the latest completed statement period. Use `/budgets` to set a monthly amount for each label.
 
 To run in the foreground, use `make run`. Stop the service first.
 
@@ -104,4 +108,6 @@ Without Make, use the binary:
 
 ## Status
 
-Version 0.1 is complete. It imports Amex Canada CSV files, stores transactions, supports labels and review, and serves the web client. See `requirements.md` for the scope.
+Version 0.1 is complete. It imports Amex Canada CSV files, stores transactions, supports labels and review, and serves the web client.
+
+The dashboard shows the latest completed statement period. It includes cash flow, expenses by label, budget status, top merchants, and recent transactions. See `requirements.md` for the scope.

@@ -11,10 +11,6 @@ import (
 	"github.com/muhan-alan-li/falcon/internal/domain"
 )
 
-func (s *server) handleRoot(w http.ResponseWriter, r *http.Request) {
-	http.Redirect(w, r, "/transactions", http.StatusFound)
-}
-
 func (s *server) handleTransactions(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	f := parseFilter(r)

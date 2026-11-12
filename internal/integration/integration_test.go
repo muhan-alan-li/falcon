@@ -243,7 +243,7 @@ func TestWebPageStatus(t *testing.T) {
 	f := newFixture(t)
 	f.importFixture(t)
 
-	for _, target := range []string{"/transactions", "/labels", "/accounts", "/reports", "/imports"} {
+	for _, target := range []string{"/dashboard", "/transactions", "/labels", "/budgets", "/accounts", "/reports", "/imports"} {
 		rec := f.do(t, http.MethodGet, target, "", nil)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s: want 200, got %d", target, rec.Code)

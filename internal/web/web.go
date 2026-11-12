@@ -33,7 +33,8 @@ func New(st *db.Store) http.Handler {
 		panic(fmt.Sprintf("web: %v", err))
 	}
 	r := chi.NewRouter()
-	r.Get("/", s.handleRoot)
+	r.Get("/", s.handleDashboard)
+	r.Get("/dashboard", s.handleDashboard)
 
 	r.Get("/transactions", s.handleTransactions)
 	r.Get("/transactions/rows", s.handleTransactionRows)
@@ -53,6 +54,9 @@ func New(st *db.Store) http.Handler {
 
 	r.Get("/accounts", s.handleAccounts)
 	r.Post("/accounts", s.handleCreateAccount)
+
+	r.Get("/budgets", s.handleBudgets)
+	r.Post("/budgets", s.handleSaveBudgets)
 
 	r.Get("/reports", s.handleReports)
 	r.Get("/imports", s.handleImports)
@@ -106,7 +110,7 @@ func newServer(st *db.Store) (*server, error) {
 	pages := map[string]*template.Template{}
 	for _, name := range []string{
 		"transactions", "transaction_form", "labels", "accounts",
-		"reports", "imports", "error",
+		"dashboard", "budgets", "reports", "imports", "error",
 	} {
 		t, err := template.New(name).Funcs(funcs).ParseFS(webassets.FS,
 			"templates/layout.html", "templates/partials.html", "templates/"+name+".html")

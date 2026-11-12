@@ -42,6 +42,10 @@ func New(st *db.Store) http.Handler {
 	r.Delete("/api/v1/transactions/{id}", a.deleteTransaction)
 
 	r.Get("/api/v1/reports/spend-by-label", a.spendByLabel)
+	r.Get("/api/v1/dashboard", a.dashboard)
+	r.Get("/api/v1/budgets", a.listBudgets)
+	r.Put("/api/v1/budgets/{id}", a.setBudget)
+	r.Delete("/api/v1/budgets/{id}", a.deleteBudget)
 	r.Get("/api/v1/imports", a.listImports)
 
 	return r

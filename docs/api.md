@@ -159,6 +159,70 @@ The rule:
 - Sum `-amount_minor` for each label. A refund offsets spend.
 - Group rows with no label under `label_id: null`.
 
+## Dashboard
+
+### GET /api/v1/dashboard?period_start=2026-09-01&period_end=2026-10-31
+
+Both period parameters are optional. Provide both or neither. If both are absent, the server uses the latest completed statement period. A completed period ends before today. If no period is complete, `period` is null.
+
+```json
+{
+  "period":{"start":"2026-09-01","end":"2026-10-31"},
+  "periods":[{"start":"2026-09-01","end":"2026-10-31"}],
+  "months":2,
+  "days":61,
+  "money_in":98501,
+  "money_out":119993,
+  "net":-21492,
+  "transaction_count":40,
+  "expense_count":39,
+  "average_daily":1967,
+  "largest_expense":11088,
+  "categories":[{
+    "label_id":1,"label_name":"Food","spend_minor":34425,
+    "transaction_count":14,"monthly_budget_minor":15000,
+    "period_budget_minor":30000,"remaining_minor":-4425,
+    "over_budget":true,"over_budget_by_minor":4425,"share_pct":29
+  }],
+  "merchants":[{"payee":"Store","spend_minor":11088,"transaction_count":1}],
+  "recent":[],
+  "total_budget_minor":60000,
+  "budget_count":3,
+  "budgeted_spend_minor":76090,
+  "unbudgeted_spend_minor":43903,
+  "budget_pct":100,
+  "over_budget_count":2,
+  "over_budget_minor":17795
+}
+```
+
+Rules:
+
+- `money_in` sums positive amounts. `money_out` sums negative amounts as a positive value. `net` is the sum of all amounts.
+- Categories use charges only: negative amounts that are not deleted and not excluded.
+- `share_pct` is the category share of total charges.
+- `period_budget_minor` is the monthly budget times `months`.
+- `recent` holds up to five transactions.
+- `periods` lists the completed statement periods, newest first.
+
+## Budgets
+
+### GET /api/v1/budgets
+
+```json
+{"budgets":[{"label_id":1,"label_name":"Food","amount_minor":15000,"updated_at":"2026-11-12T20:00:00Z"}]}
+```
+
+### PUT /api/v1/budgets/{label_id}
+
+Request: `{"amount_minor":15000}`. The amount is zero or more. Response: HTTP 200 with the budget.
+
+A null or absent amount clears the budget and returns HTTP 204.
+
+### DELETE /api/v1/budgets/{label_id}
+
+Clears the budget. Response: HTTP 204.
+
 ## Imports
 
 ### GET /api/v1/imports
