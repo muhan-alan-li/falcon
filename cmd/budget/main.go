@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"encoding/csv"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -103,12 +105,32 @@ func runMigrate(cfg config.Config, args []string) error {
 	return nil
 }
 
+// addrList collects listen addresses. Repeat --addr for more addresses.
+type addrList []string
+
+func (a *addrList) String() string { return strings.Join(*a, ",") }
+
+func (a *addrList) Set(value string) error {
+	for _, part := range strings.Split(value, ",") {
+		addr := strings.TrimSpace(part)
+		if addr == "" {
+			return fmt.Errorf("listen address is empty")
+		}
+		*a = append(*a, addr)
+	}
+	return nil
+}
+
 func runServe(cfg config.Config, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	addr := fs.String("addr", cfg.Addr, "listen address")
+	var addrs addrList
+	fs.Var(&addrs, "addr", "listen address; repeat the flag for more addresses")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if len(addrs) == 0 {
+		addrs = append(addrs, cfg.Addr)
 	}
 	st, err := openStore(cfg)
 	if err != nil {
@@ -121,13 +143,25 @@ func runServe(cfg config.Config, args []string) error {
 	root := http.NewServeMux()
 	root.Handle("/api/v1/", api.New(st))
 	root.Handle("/", web.New(st))
-	srv := &http.Server{
-		Addr:              *addr,
-		Handler:           httpx.SameOriginGuard(root),
-		ReadHeaderTimeout: 5 * time.Second,
+	handler := httpx.SameOriginGuard(root)
+
+	errs := make(chan error, len(addrs))
+	for _, addr := range addrs {
+		srv := &http.Server{
+			Addr:              addr,
+			Handler:           handler,
+			ReadHeaderTimeout: 5 * time.Second,
+		}
+		fmt.Println("listening on http://" + addr)
+		go func() {
+			errs <- srv.ListenAndServe()
+		}()
 	}
-	fmt.Println("listening on http://" + *addr)
-	return srv.ListenAndServe()
+	err = <-errs
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
 }
 
 func runVersion(args []string) error {

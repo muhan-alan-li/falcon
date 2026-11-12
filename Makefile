@@ -13,6 +13,11 @@ PID_FILE ?= $(DATA_DIR)/budget.pid
 LOG_FILE ?= $(DATA_DIR)/budget.log
 ADDR_FILE ?= $(DATA_DIR)/budget.addr
 
+# Systemd user service.
+SERVICE ?= budget
+SERVICE_FILE ?= $(HOME)/.config/systemd/user/$(SERVICE).service
+SYSTEMCTL ?= systemctl --user
+
 # Tailscale settings.
 TAILSCALE ?= tailscale
 TAILNET_PORT ?= 8080
@@ -30,17 +35,18 @@ PERIOD_END ?=
 OUT ?= transactions.csv
 BACKUP_OUT ?=
 
-.PHONY: help build run start stop status logs open tailnet migrate account import import-list export backup test vet bench css css-install clean
+.PHONY: help build run start stop status logs open install-service tailnet migrate account import import-list export backup test vet bench css css-install clean
 
 .DEFAULT_GOAL := help
 
 help:
 	@echo "Budget commands:"
 	@echo "  make run        Build, migrate, and serve in the foreground"
-	@echo "  make start      Build, migrate, and serve in the background"
-	@echo "  make tailnet    Serve on the Tailscale address"
-	@echo "  make stop       Stop the background server"
-	@echo "  make status     Show the background server state"
+	@echo "  make start      Start the user service, or a background process"
+	@echo "  make install-service  Install and start the user service"
+	@echo "  make tailnet    Start the service and show the tailnet address"
+	@echo "  make stop       Stop the service or the background process"
+	@echo "  make status     Show the server state"
 	@echo "  make logs       Follow the background server log"
 	@echo "  make open       Open the web client in a browser"
 	@echo "  make migrate    Apply database migrations"
@@ -77,7 +83,14 @@ migrate: build
 	./$(BIN) --data-dir $(DATA_DIR) migrate
 
 start: build
-	@mkdir -p "$(DATA_DIR)"; \
+	@if [ -f "$(SERVICE_FILE)" ]; then \
+		$(SYSTEMCTL) start $(SERVICE); \
+		echo "Budget service started"; \
+		echo "Local: http://127.0.0.1:8080"; \
+		echo "Tailnet: http://$(TAILNET_ADDR)"; \
+		exit 0; \
+	fi; \
+	mkdir -p "$(DATA_DIR)"; \
 	if [ -f "$(PID_FILE)" ] && kill -0 "$$(cat "$(PID_FILE)")" 2>/dev/null; then \
 		addr=$$(cat "$(ADDR_FILE)" 2>/dev/null || echo "$(ADDR)"); \
 		echo "Budget already runs with pid $$(cat "$(PID_FILE)")"; \
@@ -106,7 +119,13 @@ start: build
 	exit 1
 
 stop:
-	@if [ ! -f "$(PID_FILE)" ]; then \
+	@if [ -f "$(SERVICE_FILE)" ]; then \
+		$(SYSTEMCTL) stop $(SERVICE); \
+		rm -f "$(PID_FILE)" "$(ADDR_FILE)"; \
+		echo "Budget service stopped"; \
+		exit 0; \
+	fi; \
+	if [ ! -f "$(PID_FILE)" ]; then \
 		echo "Budget is not running"; \
 		rm -f "$(ADDR_FILE)"; \
 		exit 0; \
@@ -121,7 +140,17 @@ stop:
 	rm -f "$(PID_FILE)" "$(ADDR_FILE)"
 
 status:
-	@run_addr=$$(cat "$(ADDR_FILE)" 2>/dev/null || echo "$(ADDR)"); \
+	@if [ -f "$(SERVICE_FILE)" ]; then \
+		if $(SYSTEMCTL) is-active --quiet $(SERVICE); then \
+			echo "Budget service is running"; \
+			echo "Local: http://127.0.0.1:8080"; \
+			echo "Tailnet: http://$(TAILNET_ADDR)"; \
+		else \
+			echo "Budget service is stopped"; \
+		fi; \
+		exit 0; \
+	fi; \
+	run_addr=$$(cat "$(ADDR_FILE)" 2>/dev/null || echo "$(ADDR)"); \
 	if [ -f "$(PID_FILE)" ] && kill -0 "$$(cat "$(PID_FILE)")" 2>/dev/null; then \
 		echo "Budget runs with pid $$(cat "$(PID_FILE)")"; \
 		echo "Open http://$$run_addr"; \
@@ -137,17 +166,32 @@ logs:
 	tail -n 50 -f "$(LOG_FILE)"
 
 open:
-	@run_addr=$$(cat "$(ADDR_FILE)" 2>/dev/null || echo "$(ADDR)"); \
-	xdg-open "http://$$run_addr" >/dev/null 2>&1 || echo "Open http://$$run_addr"
+	@if [ -f "$(SERVICE_FILE)" ] && $(SYSTEMCTL) is-active --quiet $(SERVICE); then \
+		url="http://127.0.0.1:8080"; \
+	else \
+		url="http://$$(cat "$(ADDR_FILE)" 2>/dev/null || echo "$(ADDR)")"; \
+	fi; \
+	xdg-open "$$url" >/dev/null 2>&1 || echo "Open $$url"
 
-tailnet:
+install-service: build
 	@if [ -z "$(TAILNET_IP)" ]; then \
 		echo "Tailscale is not connected. Run: tailscale up"; \
 		exit 1; \
 	fi
-	@$(MAKE) --no-print-directory stop DATA_DIR="$(DATA_DIR)"
-	@$(MAKE) --no-print-directory start ADDR="$(TAILNET_ADDR)" DATA_DIR="$(DATA_DIR)"
+	install -Dm755 $(BIN) $(HOME)/.local/bin/budget
+	install -Dm644 deploy/budget.service $(SERVICE_FILE)
+	$(SYSTEMCTL) daemon-reload
+	$(SYSTEMCTL) enable $(SERVICE)
+	$(SYSTEMCTL) restart $(SERVICE)
+	rm -f "$(PID_FILE)" "$(ADDR_FILE)"
+	@echo "Budget service installed and started."
+	@echo "Local: http://127.0.0.1:8080"
+	@echo "Tailnet: http://$(TAILNET_ADDR)"
+
+tailnet: install-service
 	@echo "Tailnet URL: http://$(TAILNET_ADDR)"
+	@echo "Local URL: http://127.0.0.1:8080"
+	@$(TAILSCALE) serve status 2>/dev/null || true
 
 account: build
 	./$(BIN) --data-dir $(DATA_DIR) account add \

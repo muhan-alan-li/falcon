@@ -25,8 +25,9 @@ Use the Makefile targets:
 ```sh
 make account        # First account. Uses the ACCOUNT, TYPE, and CURRENCY defaults.
 make import         # FILE, ACCOUNT, PROFILE, PERIOD_START, and PERIOD_END.
-make run            # Foreground server.
-make start          # Background server with a pid file and a log file.
+make run            # Foreground server. Stop the service first.
+make install-service  # Build, install, enable, and start the user service.
+make start
 make status
 make logs
 make stop
@@ -48,19 +49,15 @@ make backup BACKUP_OUT=backup.db
 
 ## Tailnet access
 
-`make tailnet` binds the server to the Tailscale IPv4 address. The target prints the address.
+The user service runs `scripts/run-budget.sh`. The script binds `127.0.0.1:8080` and the Tailscale IPv4 address on the same port.
 
 ```sh
-make tailnet
+make install-service
 make status
 make stop
 ```
 
-Override the port with `TAILNET_PORT`:
-
-```sh
-make tailnet TAILNET_PORT=8090
-```
+The service is enabled and starts at boot. The user has lingering enabled.
 
 For HTTPS through Tailscale Serve, set the operator role one time:
 
@@ -68,16 +65,14 @@ For HTTPS through Tailscale Serve, set the operator role one time:
 sudo tailscale set --operator=$USER
 ```
 
-Then run:
+Port 443 on this machine is used by Pi-hole. Use a free port:
 
 ```sh
-make stop
-make start
-tailscale serve --bg --https=443 http://127.0.0.1:8080
+sudo tailscale serve --bg --https=8444 http://127.0.0.1:8080
 tailscale serve status
 ```
 
-Tailscale Serve proxies `127.0.0.1:8080`. The app must not bind the Tailscale address in this mode.
+Tailscale Serve proxies `127.0.0.1:8080`.
 
 ## CSS and theme
 

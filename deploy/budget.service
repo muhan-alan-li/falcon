@@ -1,0 +1,16 @@
+[Unit]
+Description=Budget personal finance app
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/budget
+ExecStart=%h/budget/scripts/run-budget.sh
+Restart=on-failure
+RestartSec=2
+StandardOutput=append:%h/budget/data/budget.log
+StandardError=append:%h/budget/data/budget.log
+
+[Install]
+WantedBy=default.target

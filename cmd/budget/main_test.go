@@ -200,3 +200,16 @@ func TestUnknownCommandReturnsError(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+func TestAddrList(t *testing.T) {
+	var addrs addrList
+	if err := addrs.Set("127.0.0.1:8080, 100.64.0.1:8080"); err != nil {
+		t.Fatal(err)
+	}
+	if got := addrs.String(); got != "127.0.0.1:8080,100.64.0.1:8080" {
+		t.Fatalf("unexpected addresses: %q", got)
+	}
+	if err := addrs.Set(""); err == nil {
+		t.Fatal("an empty address must fail")
+	}
+}

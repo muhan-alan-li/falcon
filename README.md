@@ -55,32 +55,20 @@ On this machine, use the Makefile:
 ```sh
 make account          # First time only. Creates the default Amex account.
 make import FILE=activity.csv ACCOUNT=Amex
-make start            # Starts the server in the background.
+make install-service  # Build, install, enable, and start the user service.
 make status
 make stop
 ```
 
-To run in the foreground, use `make run`.
+The service starts at boot. It listens on `127.0.0.1:8080` and on the Tailscale address on the same port. `make status` prints both addresses.
 
-Open `http://127.0.0.1:8080`.
+To run in the foreground, use `make run`. Stop the service first.
 
 ## Tailnet access
 
-Use the `make tailnet` target. The target binds the server to the Tailscale address.
+Open `http://<host>.<tailnet>.ts.net:8080` or `http://100.x.y.z:8080` from a tailnet device. The MagicDNS name needs MagicDNS on the client. If the name does not resolve, use the Tailscale IP.
 
-```sh
-make tailnet
-make status
-```
-
-The command prints the Tailscale address. Use the Tailscale IP or the MagicDNS name from a tailnet device:
-
-```text
-http://100.x.y.z:8080
-http://<host>.<tailnet>.ts.net:8080
-```
-
-The app has no login. Tailscale controls access to the app. Restrict access with Tailscale ACLs.
+The app has no login. Tailscale controls access. Restrict access with Tailscale ACLs.
 
 ### Optional HTTPS with Tailscale Serve
 
@@ -90,22 +78,19 @@ Tailscale Serve needs the operator role. Run this one-time command:
 sudo tailscale set --operator=$USER
 ```
 
-Then serve the local port with HTTPS:
+Port 443 on this machine is used by Pi-hole. Use a free port for Budget:
 
 ```sh
-make stop
-make start
-tailscale serve --bg --https=443 http://127.0.0.1:8080
+sudo tailscale serve --bg --https=8444 http://127.0.0.1:8080
+tailscale serve status
 ```
 
-Open `https://<host>.<tailnet>.ts.net`.
-
-Use either `make tailnet` or Tailscale Serve. Do not use both at the same time. Tailscale Serve expects the app on `127.0.0.1`.
+Open `https://<host>.<tailnet>.ts.net:8444`. Do not use port 443 for Budget on this machine.
 
 Run `make help` to list all targets. Override `DATA_DIR` and `ADDR` when necessary:
 
 ```sh
-make start DATA_DIR=./data ADDR=127.0.0.1:8090
+make install-service DATA_DIR=./data ADDR=127.0.0.1:8090
 ```
 
 Without Make, use the binary:

@@ -23,7 +23,7 @@ The deployment is one Go binary and one data directory. There is one server proc
 - The HTML and HTMX routes are private to the web client. They are not a contract.
 - The app has no authentication. Access control comes from the bind address and the tailnet.
 - A mutation with an `Origin` header must have a same-origin host. A mismatch returns HTTP 403. A request with no `Origin` is allowed for command-line clients.
-- For a tailnet, bind the Tailscale address. Optional HTTPS uses Tailscale Serve in front of a localhost bind.
+- For a tailnet, the service binds the Tailscale address and localhost. Optional HTTPS uses Tailscale Serve on a free port in front of the localhost bind.
 
 ## Data directory
 
@@ -89,6 +89,8 @@ internal/api/        JSON API
 internal/web/        HTML and HTMX handlers
 db/migrations/       SQL migrations
 web/                 Templates, styles, generated CSS, and HTMX
+deploy/              systemd user unit
+scripts/             Service start helper
 docs/                API contract, review, QA report, and task notes
 ```
 
