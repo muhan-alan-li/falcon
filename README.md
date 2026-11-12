@@ -1,31 +1,51 @@
 # Budget
 
-A personal budgeting app. Workers pull transactions from my accounts, a database stores them, and a web client shows and manages the budget.
+A personal budgeting app for one user. The app imports bank CSV files, stores transactions in SQLite, and serves a web client. All data stays on the machine.
 
-## Architecture
+## Parts
 
 | Part | Role |
 | --- | --- |
-| Workers | Pull account data on a schedule and write it to the database. |
-| Database | Stores accounts, transactions, and budget data. |
-| Client | Web app to view and edit the budget. |
+| Server | Owns the SQLite database, applies rules, and serves the JSON API and web client. |
+| Web client | Runs in a browser. Reads and writes through the server. |
+| Import command | Reads one CSV file, checks its hash, and writes one statement. |
 
-Data flows one way: workers → database → client. The client reads and writes through an API, not directly to the database.
+The server owns the data. A client never opens the SQLite file.
+
+## Requirements and design
+
+- `requirements.md` records the product requirements.
+- `architecture.md` records the architecture decisions.
+- `docs/api.md` records the JSON API contract.
+- `docs/review.md` records the review findings.
 
 ## Repository layout
 
-```
-workers/   Data ingestion jobs
-db/        Schema and migrations
-client/    Web app
+```text
+cmd/budget/          Command-line entry point
+internal/            Server code
+db/migrations/       SQL migrations
+web/                 Templates, styles, and static files
+docs/                API contract and review notes
 ```
 
-> The layout is a plan. Folders are added as each part is built.
+## Build
+
+```sh
+go build -o budget ./cmd/budget
+```
+
+## Use
+
+```sh
+./budget migrate
+./budget account add --name Amex --type credit_card --currency CAD
+./budget import --file activity.csv --account Amex --profile amex_ca
+./budget serve
+```
+
+Open `http://127.0.0.1:8080`.
 
 ## Status
 
-Early development. Nothing is deployed yet.
-
-## Getting started
-
-Instructions come when the first component is in place.
+Version 0.1 is in development. See `requirements.md` for the scope.
