@@ -2,6 +2,8 @@
 package web
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"html/template"
 	"io/fs"
@@ -73,7 +75,22 @@ func New(st *db.Store) http.Handler {
 }
 
 func newServer(st *db.Store) (*server, error) {
+	css, err := fs.ReadFile(webassets.FS, "static/app.css")
+	if err != nil {
+		return nil, err
+	}
+	htmx, err := fs.ReadFile(webassets.FS, "static/htmx.min.js")
+	if err != nil {
+		return nil, err
+	}
+	h := sha256.New()
+	h.Write(css)
+	h.Write(htmx)
+	version := hex.EncodeToString(h.Sum(nil))[:12]
 	funcs := template.FuncMap{
+		"asset": func(path string) string {
+			return path + "?v=" + version
+		},
 		"money": domain.FormatMinor,
 		"selstr": func(value, want string) string {
 			if value == want {
@@ -146,6 +163,7 @@ func (s *server) render(w http.ResponseWriter, status int, page string, data any
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	if err := t.ExecuteTemplate(w, "layout", data); err != nil {
 		log.Printf("web: render %s: %v", page, err)
@@ -154,6 +172,7 @@ func (s *server) render(w http.ResponseWriter, status int, page string, data any
 
 func (s *server) renderPartial(w http.ResponseWriter, status int, name string, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	if err := s.partials.ExecuteTemplate(w, name, data); err != nil {
 		log.Printf("web: render partial %s: %v", name, err)

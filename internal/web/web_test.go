@@ -322,3 +322,18 @@ func TestBudgetSaveHTMXReturnsPartial(t *testing.T) {
 		t.Fatalf("bar width was sanitized: %s", body)
 	}
 }
+
+func TestPageAssetsAreVersionedAndFresh(t *testing.T) {
+	f := newFixture(t)
+	rec := f.get(t, "/transactions")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "/static/app.css?v=") {
+		t.Fatalf("CSS URL is not versioned: %s", body[:200])
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("want no-store, got %q", got)
+	}
+}
