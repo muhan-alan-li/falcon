@@ -1,0 +1,218 @@
+// Package importer reads bank CSV files and writes statements.
+package importer
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/muhan-alan-li/falcon/internal/config"
+	"github.com/muhan-alan-li/falcon/internal/db"
+	"github.com/muhan-alan-li/falcon/internal/domain"
+)
+
+const maxFileBytes = 64 << 20
+
+// Row is one parsed bank row. The importer fills account fields.
+type Row struct {
+	PostedOn     string
+	TransactedOn *string
+	AmountMinor  int64
+	Payee        string
+	Memo         string
+	ExternalID   string
+}
+
+// Profile parses one bank format.
+type Profile interface {
+	Name() string
+	Parse(data []byte) ([]Row, error)
+}
+
+type Options struct {
+	FilePath    string
+	AccountName string
+	ProfileName string
+	PeriodStart *string
+	PeriodEnd   *string
+}
+
+type Result struct {
+	ImportID   int64
+	RowCount   int
+	SHA256     string
+	StoredPath string
+}
+
+// DuplicateError reports a file that the app imported before.
+type DuplicateError struct {
+	FileName        string
+	AccountName     string
+	SHA256          string
+	FirstImportedAt time.Time
+}
+
+func (e *DuplicateError) Error() string {
+	return fmt.Sprintf("import refused: %s for account %s was imported on %s (sha256 %s)",
+		e.FileName, e.AccountName, e.FirstImportedAt.UTC().Format(domain.DateLayout), shortHash(e.SHA256))
+}
+
+func shortHash(sha string) string {
+	if len(sha) > 12 {
+		return sha[:12]
+	}
+	return sha
+}
+
+var profiles = map[string]Profile{
+	"amex_ca": amexCA{},
+}
+
+// ProfileNames returns the supported profile names in order.
+func ProfileNames() []string {
+	names := make([]string, 0, len(profiles))
+	for name := range profiles {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func GetProfile(name string) (Profile, bool) {
+	p, ok := profiles[name]
+	return p, ok
+}
+
+// Run imports one CSV file. Run checks the hash before it parses rows.
+// Run writes the file copy and all rows in one transaction.
+func Run(ctx context.Context, st *db.Store, cfg config.Config, opts Options) (Result, error) {
+	if opts.FilePath == "" {
+		return Result{}, domain.Invalid("file", "file is required")
+	}
+	if opts.AccountName == "" {
+		return Result{}, domain.Invalid("account", "account is required")
+	}
+	profile, ok := GetProfile(opts.ProfileName)
+	if !ok {
+		return Result{}, domain.Invalid("profile",
+			fmt.Sprintf("unknown profile %q; use %s", opts.ProfileName, strings.Join(ProfileNames(), ", ")))
+	}
+	if err := validatePeriod(opts.PeriodStart, opts.PeriodEnd); err != nil {
+		return Result{}, err
+	}
+
+	data, err := os.ReadFile(opts.FilePath)
+	if err != nil {
+		return Result{}, fmt.Errorf("read file: %w", err)
+	}
+	if len(data) > maxFileBytes {
+		return Result{}, fmt.Errorf("file is larger than %d bytes", maxFileBytes)
+	}
+	sum := sha256.Sum256(data)
+	sha := hex.EncodeToString(sum[:])
+
+	existing, err := st.FindImportBySHA(ctx, sha)
+	if err == nil {
+		return Result{}, &DuplicateError{
+			FileName:        opts.FilePath,
+			AccountName:     opts.AccountName,
+			SHA256:          sha,
+			FirstImportedAt: existing.ImportedAt,
+		}
+	}
+	if !errors.Is(err, domain.ErrNotFound) {
+		return Result{}, err
+	}
+
+	account, err := st.GetAccountByName(ctx, opts.AccountName)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return Result{}, domain.Invalid("account", "account does not exist")
+		}
+		return Result{}, err
+	}
+
+	rows, err := profile.Parse(data)
+	if err != nil {
+		return Result{}, err
+	}
+	if len(rows) == 0 {
+		return Result{}, fmt.Errorf("%s: no rows", opts.FilePath)
+	}
+
+	base := filepath.Base(opts.FilePath)
+	base = strings.ReplaceAll(base, " ", "_")
+	storedRel := filepath.Join("imports", sha+"-"+base)
+	storedAbs := filepath.Join(cfg.DataDir, storedRel)
+	if err := os.MkdirAll(filepath.Dir(storedAbs), 0o755); err != nil {
+		return Result{}, err
+	}
+	if err := os.WriteFile(storedAbs, data, 0o644); err != nil {
+		return Result{}, err
+	}
+
+	txs := make([]domain.Transaction, len(rows))
+	for i, r := range rows {
+		txs[i] = domain.Transaction{
+			AccountID:    account.ID,
+			ExternalID:   stringPtr(r.ExternalID),
+			PostedOn:     r.PostedOn,
+			TransactedOn: r.TransactedOn,
+			AmountMinor:  r.AmountMinor,
+			Currency:     account.Currency,
+			Payee:        r.Payee,
+			Memo:         r.Memo,
+		}
+	}
+	imp := domain.Import{
+		AccountID:   account.ID,
+		FileName:    base,
+		StoredPath:  storedRel,
+		SHA256:      sha,
+		PeriodStart: opts.PeriodStart,
+		PeriodEnd:   opts.PeriodEnd,
+		ImportedAt:  time.Now().UTC(),
+	}
+	importID, err := st.CreateImport(ctx, imp, txs)
+	if err != nil {
+		os.Remove(storedAbs)
+		if errors.Is(err, domain.ErrConflict) {
+			return Result{}, fmt.Errorf("import refused: the file hash is already recorded (sha256 %s)", shortHash(sha))
+		}
+		return Result{}, err
+	}
+	return Result{
+		ImportID:   importID,
+		RowCount:   len(txs),
+		SHA256:     sha,
+		StoredPath: storedRel,
+	}, nil
+}
+
+func validatePeriod(start, end *string) error {
+	for _, p := range []*string{start, end} {
+		if p != nil {
+			if err := domain.ValidateDate(*p, "period"); err != nil {
+				return err
+			}
+		}
+	}
+	if start != nil && end != nil && *start > *end {
+		return domain.Invalid("period", "period start is after period end")
+	}
+	return nil
+}
+
+func stringPtr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
