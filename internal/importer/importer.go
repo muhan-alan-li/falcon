@@ -141,7 +141,7 @@ func Run(ctx context.Context, st *db.Store, cfg config.Config, opts Options) (Re
 
 	rows, err := profile.Parse(data)
 	if err != nil {
-		return Result{}, err
+		return Result{}, fmt.Errorf("%s: %w", opts.FilePath, err)
 	}
 	if len(rows) == 0 {
 		return Result{}, fmt.Errorf("%s: no rows", opts.FilePath)
@@ -169,6 +169,9 @@ func Run(ctx context.Context, st *db.Store, cfg config.Config, opts Options) (Re
 			Currency:     account.Currency,
 			Payee:        r.Payee,
 			Memo:         r.Memo,
+		}
+		if err := domain.ValidateTransaction(&txs[i]); err != nil {
+			return Result{}, fmt.Errorf("%s: row %d: %w", opts.FilePath, i+1, err)
 		}
 	}
 	imp := domain.Import{
