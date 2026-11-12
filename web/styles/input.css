@@ -554,6 +554,10 @@ textarea {
   font-weight: 600;
 }
 
+.notice-ok {
+  border-left-color: var(--positive);
+}
+
 /* Result summary */
 
 .result-bar {
@@ -932,32 +936,19 @@ textarea {
   height: 6px;
   margin-top: 9px;
   overflow: hidden;
-  appearance: none;
-  border: 0;
   border-radius: var(--pill);
   background: var(--surface-2);
 }
 
-.meter::-webkit-progress-bar {
-  background: var(--surface-2);
-  border-radius: var(--pill);
-}
-
-.meter::-webkit-progress-value {
+.meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
   background: var(--accent);
-  border-radius: var(--pill);
+  transition: width 180ms ease;
 }
 
-.meter::-moz-progress-bar {
-  background: var(--accent);
-  border-radius: var(--pill);
-}
-
-.meter.is-over::-webkit-progress-value {
-  background: var(--negative);
-}
-
-.meter.is-over::-moz-progress-bar {
+.meter.is-over .meter-fill {
   background: var(--negative);
 }
 
@@ -1042,7 +1033,7 @@ textarea {
 .budget-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 220px;
-  align-items: end;
+  align-items: start;
   gap: 16px;
   padding-block: 14px;
   border-bottom: 1px solid var(--line);
@@ -1064,6 +1055,23 @@ textarea {
 
 .budget-name {
   font-weight: 600;
+}
+
+.budget-preview-note {
+  margin-bottom: 14px;
+}
+
+.budget-preview {
+  max-width: 460px;
+  margin-top: 8px;
+}
+
+.budget-preview .category-head {
+  font-size: 11px;
+}
+
+.budget-preview .meter {
+  margin-top: 5px;
 }
 
 /* Error page */

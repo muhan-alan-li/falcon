@@ -78,3 +78,59 @@
 	</td>
 </tr>
 {{end}}
+
+{{define "budget-form"}}
+<div id="budget-form">
+	{{if .Saved}}<div class="notice notice-ok"><strong>Saved.</strong> Budgets updated. <a href="/dashboard">View dashboard</a>.</div>{{end}}
+	{{if .Error}}<div class="notice"><strong>Error.</strong> {{.Error}}</div>{{end}}
+	{{if .Rows}}
+	<form method="post" action="/budgets" hx-post="/budgets" hx-target="#budget-form" hx-swap="outerHTML" class="form-card">
+		{{if .HasPeriod}}<p class="muted budget-preview-note">Preview for {{.PeriodLabel}}.</p>{{else}}<p class="muted budget-preview-note">Import a completed statement to see budget progress.</p>{{end}}
+		<div class="budget-list">
+			{{range .Rows}}
+			<div class="budget-row">
+				<div class="budget-label">
+					<span class="budget-name">{{.Name}}</span>
+					<span class="muted">{{.Count}} transactions</span>
+					{{if .HasPreview}}
+					<div class="budget-preview">
+						<div class="category-head">
+							<span class="muted">Spent {{money .SpendMinor}}</span>
+							<span class="{{if .OverBudget}}text-danger{{else}}muted{{end}}">{{if .OverBudget}}Over by {{money .OverByMinor}}{{else}}of {{money .PeriodBudgetMinor}}{{end}}</span>
+						</div>
+						<div class="meter{{if .OverBudget}} is-over{{end}}" role="img" aria-label="{{.Name}} budget used: {{.BudgetPct}} percent">
+							<span class="meter-fill" style="width: {{.BudgetPct}}%"></span>
+						</div>
+					</div>
+					{{else if .HasBudget}}
+					<span class="muted">No completed period for a preview.</span>
+					{{else}}
+					<span class="muted">No budget set</span>
+					{{end}}
+				</div>
+				<label class="field">
+					<span class="field-label">Monthly budget</span>
+					<input type="text" name="budget_{{.ID}}" value="{{.Amount}}" inputmode="decimal" placeholder="0.00" class="input">
+				</label>
+			</div>
+			{{end}}
+		</div>
+		<p class="muted">Leave a field blank to clear the budget. Amounts use the account currency.</p>
+		<div class="form-actions">
+			<button type="submit" class="btn btn-primary">Save budgets</button>
+			<a href="/dashboard" class="btn btn-secondary">View dashboard</a>
+		</div>
+	</form>
+	{{else}}
+	<div class="card">
+		<div class="empty">
+			<div class="empty-title">No labels</div>
+			Create labels first, then set a monthly budget for each.
+		</div>
+		<div class="form-actions">
+			<a href="/labels" class="btn btn-primary">Create labels</a>
+		</div>
+	</div>
+	{{end}}
+</div>
+{{end}}

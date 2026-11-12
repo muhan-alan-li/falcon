@@ -278,3 +278,47 @@ func TestDashboardWithCompletedPeriodAndBudgets(t *testing.T) {
 		t.Fatalf("selected period data not found")
 	}
 }
+
+func TestBudgetSaveHTMXReturnsPartial(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	a := f.account(t, "Amex")
+	food := f.label(t, "Food")
+	end := time.Now().AddDate(0, 0, -1).Format(domain.DateLayout)
+	start := end
+	if _, err := f.store.CreateImport(ctx, domain.Import{
+		AccountID:   a.ID,
+		FileName:    "htmx-period.csv",
+		StoredPath:  "imports/htmx-period.csv",
+		SHA256:      "htmx-period-fixture",
+		PeriodStart: &start,
+		PeriodEnd:   &end,
+		ImportedAt:  time.Now().UTC(),
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.CreateTransaction(ctx, domain.Transaction{
+		AccountID: a.ID, PostedOn: end, AmountMinor: -15000,
+		Payee: "Grocer", LabelID: &food.ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec := f.post(t, "/budgets", url.Values{
+		"budget_" + strconv.FormatInt(food.ID, 10): {"120.00"},
+	}, true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, "<html") {
+		t.Fatalf("HTMX response must be a partial")
+	}
+	for _, want := range []string{"budget-form", "Saved.", "120.00", "Spent", "meter-fill"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("partial missing %q: %s", want, body)
+		}
+	}
+	if strings.Contains(body, "ZgotmplZ") {
+		t.Fatalf("bar width was sanitized: %s", body)
+	}
+}

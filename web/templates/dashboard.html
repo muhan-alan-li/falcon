@@ -79,7 +79,9 @@
 					<span class="category-name">{{.LabelName}}</span>
 					<span class="category-amount">{{money .SpendMinor}}</span>
 				</div>
-				<progress class="meter" max="100" value="{{.SharePct}}" aria-label="{{.LabelName}} share of expenses">{{.SharePct}}%</progress>
+				<div class="meter" role="img" aria-label="{{.LabelName}} share of expenses: {{.SharePct}} percent">
+					<span class="meter-fill" style="width: {{.SharePct}}%"></span>
+				</div>
 				<div class="category-meta">
 					<span>{{.TransactionCount}} charges · {{.SharePct}}% of expenses</span>
 					{{if .MonthlyBudgetMinor}}
@@ -115,7 +117,9 @@
 				<span class="eyebrow">Period budget</span>
 				<strong>{{money .D.TotalBudgetMinor}}</strong>
 			</div>
-			<progress class="meter{{if .D.OverBudgetCount}} is-over{{end}}" max="100" value="{{.D.BudgetPct}}" aria-label="Budget used">{{.D.BudgetPct}}%</progress>
+			<div class="meter{{if .D.OverBudgetCount}} is-over{{end}}" role="img" aria-label="Budget used: {{.D.BudgetPct}} percent">
+				<span class="meter-fill" style="width: {{.D.BudgetPct}}%"></span>
+			</div>
 			<p class="muted">{{money .D.BudgetedSpendMinor}} spent in budgeted labels.</p>
 			{{if .D.OverBudgetCount}}
 			<p class="budget-alert">{{.D.OverBudgetCount}} label{{if ne .D.OverBudgetCount 1}}s{{end}} over by {{money .D.OverBudgetMinor}}.</p>
