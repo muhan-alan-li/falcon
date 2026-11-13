@@ -23,6 +23,7 @@ type Account struct {
 	Name      string      `json:"name"`
 	Type      AccountType `json:"type"`
 	Currency  string      `json:"currency"`
+	Format    string      `json:"format"`
 	CreatedAt time.Time   `json:"created_at"`
 }
 
@@ -33,6 +34,7 @@ type Import struct {
 	FileName    string    `json:"file_name"`
 	StoredPath  string    `json:"stored_path"`
 	SHA256      string    `json:"sha256"`
+	Format      string    `json:"format"`
 	PeriodStart *string   `json:"period_start"`
 	PeriodEnd   *string   `json:"period_end"`
 	RowCount    int       `json:"row_count"`

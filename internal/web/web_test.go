@@ -38,6 +38,7 @@ func (f fixture) account(t *testing.T, name string) domain.Account {
 	t.Helper()
 	a, err := f.store.CreateAccount(context.Background(), domain.Account{
 		Name: name, Type: domain.AccountCreditCard, Currency: "CAD",
+		Format: domain.FormatAmexCA,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -43,7 +43,10 @@ func TestFormatMinor(t *testing.T) {
 }
 
 func TestValidateAccount(t *testing.T) {
-	a := domain.Account{Name: "  Amex ", Type: domain.AccountCreditCard, Currency: "cad"}
+	a := domain.Account{
+		Name: "  Amex ", Type: domain.AccountCreditCard, Currency: "cad",
+		Format: domain.FormatAmexCA,
+	}
 	if err := domain.ValidateAccount(&a); err != nil {
 		t.Fatal(err)
 	}
@@ -54,6 +57,13 @@ func TestValidateAccount(t *testing.T) {
 	err := domain.ValidateAccount(&bad)
 	if !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("want validation error, got %v", err)
+	}
+	unknown := domain.Account{
+		Name: "Amex", Type: domain.AccountCreditCard, Currency: "CAD",
+		Format: "unknown",
+	}
+	if err := domain.ValidateAccount(&unknown); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("want format validation error, got %v", err)
 	}
 }
 

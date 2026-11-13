@@ -123,6 +123,7 @@ type accountRequest struct {
 	Name     string `json:"name"`
 	Type     string `json:"type"`
 	Currency string `json:"currency"`
+	Format   string `json:"format"`
 }
 
 func (a *api) listAccounts(w http.ResponseWriter, r *http.Request) {
@@ -144,6 +145,7 @@ func (a *api) createAccount(w http.ResponseWriter, r *http.Request) {
 		Name:     req.Name,
 		Type:     domain.AccountType(req.Type),
 		Currency: req.Currency,
+		Format:   req.Format,
 	})
 	if err != nil {
 		writeError(w, err)

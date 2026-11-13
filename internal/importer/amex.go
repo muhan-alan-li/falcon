@@ -33,9 +33,11 @@ var amexColumns = []string{
 	"Reference",
 }
 
-func (amexCA) Name() string { return "amex_ca" }
+func (amexCA) Name() string { return domain.FormatAmexCA }
 
-func (amexCA) Parse(data []byte) ([]Row, error) {
+func (amexCA) Label() string { return "Amex Canada" }
+
+func (amexCA) Parse(data []byte, _ ...string) ([]Row, error) {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	r := csv.NewReader(bytes.NewReader(data))
 	r.FieldsPerRecord = -1

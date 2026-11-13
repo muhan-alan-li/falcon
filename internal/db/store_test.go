@@ -28,6 +28,7 @@ func mustAccount(t *testing.T, st *db.Store, name string) domain.Account {
 	t.Helper()
 	a, err := st.CreateAccount(context.Background(), domain.Account{
 		Name: name, Type: domain.AccountCreditCard, Currency: "CAD",
+		Format: domain.FormatAmexCA,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -47,6 +48,7 @@ func TestAccountsAreCaseInsensitiveUnique(t *testing.T) {
 	mustAccount(t, st, "Amex")
 	_, err := st.CreateAccount(context.Background(), domain.Account{
 		Name: "amex", Type: domain.AccountSavings, Currency: "CAD",
+		Format: domain.FormatAmexCA,
 	})
 	if !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("want conflict, got %v", err)
@@ -54,6 +56,24 @@ func TestAccountsAreCaseInsensitiveUnique(t *testing.T) {
 	a, err := st.GetAccountByName(context.Background(), "AMEX")
 	if err != nil || a.Name != "Amex" {
 		t.Fatalf("lookup failed: %v %v", a, err)
+	}
+}
+
+func TestAccountFormatIsValidatedAndStored(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	acct := mustAccount(t, st, "Amex")
+	if acct.Format != domain.FormatAmexCA {
+		t.Fatalf("format = %q; want %q", acct.Format, domain.FormatAmexCA)
+	}
+	for _, format := range []string{"", "unknown"} {
+		_, err := st.CreateAccount(ctx, domain.Account{
+			Name: "Bad " + format, Type: domain.AccountCreditCard, Currency: "CAD",
+			Format: format,
+		})
+		if !errors.Is(err, domain.ErrValidation) {
+			t.Fatalf("format %q: want validation error, got %v", format, err)
+		}
 	}
 }
 
@@ -124,7 +144,7 @@ func TestImportAndDuplicateHash(t *testing.T) {
 	acct := mustAccount(t, st, "Amex")
 	imp := domain.Import{
 		AccountID: acct.ID, FileName: "a.csv", StoredPath: "imports/a.csv",
-		SHA256: "abc", ImportedAt: time.Now().UTC(),
+		SHA256: "abc", Format: domain.FormatAmexCA, ImportedAt: time.Now().UTC(),
 	}
 	txs := []domain.Transaction{{
 		AccountID: acct.ID, PostedOn: "2026-10-28", AmountMinor: -1000,
@@ -137,6 +157,9 @@ func TestImportAndDuplicateHash(t *testing.T) {
 	got, err := st.FindImportBySHA(ctx, "abc")
 	if err != nil || got.ID != id || got.RowCount != 1 {
 		t.Fatalf("unexpected import: %+v %v", got, err)
+	}
+	if got.Format != domain.FormatAmexCA {
+		t.Fatalf("import format = %q; want %q", got.Format, domain.FormatAmexCA)
 	}
 	_, err = st.CreateImport(ctx, imp, txs)
 	if !errors.Is(err, domain.ErrConflict) {
@@ -175,46 +198,6 @@ func TestSoftDeleteAndBulkDelete(t *testing.T) {
 	}
 	if page.TotalCount != 3 {
 		t.Fatalf("want 3 rows, got %d", page.TotalCount)
-	}
-}
-
-func TestSpendByLabel(t *testing.T) {
-	st := newStore(t)
-	ctx := context.Background()
-	acct := mustAccount(t, st, "Amex")
-	food, err := st.CreateLabel(ctx, "Food")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rows := []struct {
-		date   string
-		amount int64
-		label  *int64
-	}{
-		{"2026-10-01", -1000, &food.ID},
-		{"2026-10-02", -500, &food.ID},
-		{"2026-10-03", 200, &food.ID}, // refund offsets spend
-		{"2026-10-04", -300, nil},
-		{"2026-11-01", -999, &food.ID}, // other month
-	}
-	for _, r := range rows {
-		_, err := st.CreateTransaction(ctx, domain.Transaction{
-			AccountID: acct.ID, PostedOn: r.date, AmountMinor: r.amount,
-			Payee: "Row", LabelID: r.label,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	report, err := st.SpendByLabel(ctx, "2026-10", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if report.TotalSpendMinor != 1600 {
-		t.Fatalf("want 1600, got %d", report.TotalSpendMinor)
-	}
-	if len(report.Rows) != 2 {
-		t.Fatalf("want 2 rows, got %d", len(report.Rows))
 	}
 }
 

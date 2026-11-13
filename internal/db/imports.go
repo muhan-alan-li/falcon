@@ -14,7 +14,7 @@ func scanImport(row rowScanner) (domain.Import, error) {
 		imported               string
 	)
 	err := row.Scan(&imp.ID, &imp.AccountID, &imp.FileName, &imp.StoredPath,
-		&imp.SHA256, &periodStart, &periodEnd, &imp.RowCount, &imported)
+		&imp.SHA256, &imp.Format, &periodStart, &periodEnd, &imp.RowCount, &imported)
 	if err != nil {
 		return domain.Import{}, mapErr(err)
 	}
@@ -28,7 +28,7 @@ func scanImport(row rowScanner) (domain.Import, error) {
 	return imp, err
 }
 
-const importColumns = `id, account_id, file_name, stored_path, sha256,
+const importColumns = `id, account_id, file_name, stored_path, sha256, format,
 	period_start, period_end, row_count, imported_at`
 
 func (s *Store) FindImportBySHA(ctx context.Context, sha string) (domain.Import, error) {
@@ -77,10 +77,10 @@ func (s *Store) CreateImport(ctx context.Context, imp domain.Import, txs []domai
 		importedAt = parseNow()
 	}
 	res, err := tx.ExecContext(ctx, `
-		INSERT INTO imports (account_id, file_name, stored_path, sha256,
+		INSERT INTO imports (account_id, file_name, stored_path, sha256, format,
 			period_start, period_end, row_count, imported_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		imp.AccountID, imp.FileName, imp.StoredPath, imp.SHA256,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		imp.AccountID, imp.FileName, imp.StoredPath, imp.SHA256, imp.Format,
 		nullString(imp.PeriodStart), nullString(imp.PeriodEnd),
 		len(txs), importedAt.UTC().Format(timeLayout))
 	if err != nil {

@@ -12,8 +12,8 @@ func (s *Store) CreateAccount(ctx context.Context, a domain.Account) (domain.Acc
 	}
 	a.CreatedAt = parseNow()
 	res, err := s.DB.ExecContext(ctx,
-		`INSERT INTO accounts (name, type, currency, created_at) VALUES (?, ?, ?, ?)`,
-		a.Name, string(a.Type), a.Currency, a.CreatedAt.UTC().Format(timeLayout))
+		`INSERT INTO accounts (name, type, currency, format, created_at) VALUES (?, ?, ?, ?, ?)`,
+		a.Name, string(a.Type), a.Currency, a.Format, a.CreatedAt.UTC().Format(timeLayout))
 	if err != nil {
 		return domain.Account{}, mapErr(err)
 	}
@@ -26,18 +26,18 @@ func (s *Store) CreateAccount(ctx context.Context, a domain.Account) (domain.Acc
 
 func (s *Store) GetAccount(ctx context.Context, id int64) (domain.Account, error) {
 	return scanAccount(s.DB.QueryRowContext(ctx,
-		`SELECT id, name, type, currency, created_at FROM accounts WHERE id = ?`, id))
+		`SELECT id, name, type, currency, format, created_at FROM accounts WHERE id = ?`, id))
 }
 
 func (s *Store) GetAccountByName(ctx context.Context, name string) (domain.Account, error) {
 	return scanAccount(s.DB.QueryRowContext(ctx,
-		`SELECT id, name, type, currency, created_at FROM accounts WHERE name = ?`,
+		`SELECT id, name, type, currency, format, created_at FROM accounts WHERE name = ?`,
 		name))
 }
 
 func (s *Store) ListAccounts(ctx context.Context) ([]domain.Account, error) {
 	rows, err := s.DB.QueryContext(ctx,
-		`SELECT id, name, type, currency, created_at FROM accounts ORDER BY name`)
+		`SELECT id, name, type, currency, format, created_at FROM accounts ORDER BY name`)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -63,7 +63,7 @@ func scanAccount(row rowScanner) (domain.Account, error) {
 		typ     string
 		created string
 	)
-	err := row.Scan(&a.ID, &a.Name, &typ, &a.Currency, &created)
+	err := row.Scan(&a.ID, &a.Name, &typ, &a.Currency, &a.Format, &created)
 	if err != nil {
 		return domain.Account{}, mapErr(err)
 	}

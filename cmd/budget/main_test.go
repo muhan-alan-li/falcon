@@ -59,7 +59,7 @@ func TestAccountAddAndList(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := captureStdout(t, func() error {
-		return runWithDataDir(t, dir, "account", "add", "--name", "Amex", "--type", "credit_card", "--currency", "CAD")
+		return runWithDataDir(t, dir, "account", "add", "--name", "Amex", "--type", "credit_card", "--currency", "CAD", "--format", "amex_ca")
 	}); err != nil {
 		t.Fatalf("account add: %v", err)
 	}
@@ -80,12 +80,12 @@ func TestDuplicateAccountReturnsError(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := captureStdout(t, func() error {
-		return runWithDataDir(t, dir, "account", "add", "--name", "Amex", "--type", "credit_card", "--currency", "CAD")
+		return runWithDataDir(t, dir, "account", "add", "--name", "Amex", "--type", "credit_card", "--currency", "CAD", "--format", "amex_ca")
 	}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := captureStdout(t, func() error {
-		return runWithDataDir(t, dir, "account", "add", "--name", "Amex", "--type", "credit_card", "--currency", "CAD")
+		return runWithDataDir(t, dir, "account", "add", "--name", "Amex", "--type", "credit_card", "--currency", "CAD", "--format", "amex_ca")
 	})
 	if err == nil {
 		t.Fatal("expected error for duplicate account")
@@ -149,7 +149,7 @@ func TestExportWritesHeaderAndTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := captureStdout(t, func() error {
-		return runWithDataDir(t, dir, "account", "add", "--name", "Amex", "--type", "credit_card", "--currency", "CAD")
+		return runWithDataDir(t, dir, "account", "add", "--name", "Amex", "--type", "credit_card", "--currency", "CAD", "--format", "amex_ca")
 	}); err != nil {
 		t.Fatal(err)
 	}

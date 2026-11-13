@@ -53,6 +53,7 @@ func (f fixture) seedAccount(t *testing.T) domain.Account {
 		Name:     "Amex",
 		Type:     domain.AccountCreditCard,
 		Currency: "CAD",
+		Format:   domain.FormatAmexCA,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +67,6 @@ func (f fixture) importFixture(t *testing.T) importer.Result {
 	res, err := importer.Run(context.Background(), f.store, f.cfg, importer.Options{
 		FilePath:    fixturePath,
 		AccountName: "Amex",
-		ProfileName: "amex_ca",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +122,6 @@ func TestImportAndDuplicateRefusal(t *testing.T) {
 	_, err := importer.Run(context.Background(), f.store, f.cfg, importer.Options{
 		FilePath:    fixturePath,
 		AccountName: "Amex",
-		ProfileName: "amex_ca",
 	})
 	var dup *importer.DuplicateError
 	if !errors.As(err, &dup) {

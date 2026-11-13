@@ -16,7 +16,7 @@ func loadAmexFixture(t *testing.T) []byte {
 }
 
 func TestAmexParseFixture(t *testing.T) {
-	rows, err := (amexCA{}).Parse(loadAmexFixture(t))
+	rows, err := (amexCA{}).Parse(loadAmexFixture(t), "CAD")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func TestAmexParseFixture(t *testing.T) {
 }
 
 func TestAmexParseFirstRow(t *testing.T) {
-	rows, err := (amexCA{}).Parse(loadAmexFixture(t))
+	rows, err := (amexCA{}).Parse(loadAmexFixture(t), "CAD")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestAmexParseFirstRow(t *testing.T) {
 }
 
 func TestAmexParsePaymentRow(t *testing.T) {
-	rows, err := (amexCA{}).Parse(loadAmexFixture(t))
+	rows, err := (amexCA{}).Parse(loadAmexFixture(t), "CAD")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestAmexParsePaymentRow(t *testing.T) {
 }
 
 func TestAmexParsePayeeSpaces(t *testing.T) {
-	rows, err := (amexCA{}).Parse(loadAmexFixture(t))
+	rows, err := (amexCA{}).Parse(loadAmexFixture(t), "CAD")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestAmexParsePayeeSpaces(t *testing.T) {
 }
 
 func TestAmexParseDates(t *testing.T) {
-	rows, err := (amexCA{}).Parse(loadAmexFixture(t))
+	rows, err := (amexCA{}).Parse(loadAmexFixture(t), "CAD")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestAmexParseDates(t *testing.T) {
 func TestAmexParseBadAmountNamesLine(t *testing.T) {
 	data := "Date,Date Processed,Description,Amount,Foreign Spend Amount,Commission,Exchange Rate,Additional Information,Merchant,Address,City / Province,Postal Code,Country,Reference\n" +
 		"28 Oct 2026,28 Oct 2026,STORE,bad,,,,,STORE,,,,,,'AT000000000000000000001'\n"
-	_, err := (amexCA{}).Parse([]byte(data))
+	_, err := (amexCA{}).Parse([]byte(data), "CAD")
 	if err == nil {
 		t.Fatal("want an error")
 	}
@@ -101,7 +101,7 @@ func TestAmexParseBadAmountNamesLine(t *testing.T) {
 func TestAmexParseMissingHeader(t *testing.T) {
 	data := "Date,Date Processed,Description,Foreign Spend Amount,Commission,Exchange Rate,Additional Information,Merchant,Address,City / Province,Postal Code,Country,Reference\n" +
 		"28 Oct 2026,28 Oct 2026,STORE,,,,,STORE,,,,,,'AT000000000000000000001'\n"
-	_, err := (amexCA{}).Parse([]byte(data))
+	_, err := (amexCA{}).Parse([]byte(data), "CAD")
 	if err == nil {
 		t.Fatal("want an error")
 	}

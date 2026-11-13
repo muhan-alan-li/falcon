@@ -33,13 +33,19 @@ type Row struct {
 // Profile parses one bank format.
 type Profile interface {
 	Name() string
-	Parse(data []byte) ([]Row, error)
+	Label() string
+	Parse(data []byte, accountCurrency ...string) ([]Row, error)
+}
+
+// Format is one selectable statement format.
+type Format struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
 }
 
 type Options struct {
 	FilePath    string
 	AccountName string
-	ProfileName string
 	PeriodStart *string
 	PeriodEnd   *string
 }
@@ -72,7 +78,8 @@ func shortHash(sha string) string {
 }
 
 var profiles = map[string]Profile{
-	"amex_ca": amexCA{},
+	domain.FormatAmexCA:         amexCA{},
+	domain.FormatWealthsimpleCA: wealthsimpleCA{},
 }
 
 // ProfileNames returns the supported profile names in order.
@@ -90,44 +97,26 @@ func GetProfile(name string) (Profile, bool) {
 	return p, ok
 }
 
+// Formats returns the supported statement formats in id order.
+func Formats() []Format {
+	names := ProfileNames()
+	out := make([]Format, 0, len(names))
+	for _, name := range names {
+		out = append(out, Format{ID: name, Label: profiles[name].Label()})
+	}
+	return out
+}
+
 // Run imports one CSV file. Run checks the hash before it parses rows.
 // Run writes the file copy and all rows in one transaction.
 func Run(ctx context.Context, st *db.Store, cfg config.Config, opts Options) (Result, error) {
-	if opts.FilePath == "" {
-		return Result{}, domain.Invalid("file", "file is required")
-	}
 	if opts.AccountName == "" {
 		return Result{}, domain.Invalid("account", "account is required")
 	}
-	profile, ok := GetProfile(opts.ProfileName)
-	if !ok {
-		return Result{}, domain.Invalid("profile",
-			fmt.Sprintf("unknown profile %q; use %s", opts.ProfileName, strings.Join(ProfileNames(), ", ")))
+	if opts.FilePath == "" {
+		return Result{}, domain.Invalid("file", "file is required")
 	}
 	if err := validatePeriod(opts.PeriodStart, opts.PeriodEnd); err != nil {
-		return Result{}, err
-	}
-
-	data, err := os.ReadFile(opts.FilePath)
-	if err != nil {
-		return Result{}, fmt.Errorf("read file: %w", err)
-	}
-	if len(data) > maxFileBytes {
-		return Result{}, fmt.Errorf("file is larger than %d bytes", maxFileBytes)
-	}
-	sum := sha256.Sum256(data)
-	sha := hex.EncodeToString(sum[:])
-
-	existing, err := st.FindImportBySHA(ctx, sha)
-	if err == nil {
-		return Result{}, &DuplicateError{
-			FileName:        opts.FilePath,
-			AccountName:     opts.AccountName,
-			SHA256:          sha,
-			FirstImportedAt: existing.ImportedAt,
-		}
-	}
-	if !errors.Is(err, domain.ErrNotFound) {
 		return Result{}, err
 	}
 
@@ -138,24 +127,48 @@ func Run(ctx context.Context, st *db.Store, cfg config.Config, opts Options) (Re
 		}
 		return Result{}, err
 	}
+	if account.Format == "" {
+		return Result{}, domain.Invalid("format",
+			fmt.Sprintf("account %q has no format; set the account format", account.Name))
+	}
+	profile, ok := GetProfile(account.Format)
+	if !ok {
+		return Result{}, domain.Invalid("format",
+			fmt.Sprintf("account %q has unknown format %q; use %s",
+				account.Name, account.Format, strings.Join(ProfileNames(), ", ")))
+	}
 
-	rows, err := profile.Parse(data)
+	data, err := os.ReadFile(opts.FilePath)
 	if err != nil {
-		return Result{}, fmt.Errorf("%s: %w", opts.FilePath, err)
+		return Result{}, fmt.Errorf("read file: %w", err)
+	}
+	if len(data) > maxFileBytes {
+		return Result{}, fmt.Errorf("file is larger than %d bytes", maxFileBytes)
+	}
+	sourceName := opts.FilePath
+
+	sum := sha256.Sum256(data)
+	sha := hex.EncodeToString(sum[:])
+
+	existing, err := st.FindImportBySHA(ctx, sha)
+	if err == nil {
+		return Result{}, &DuplicateError{
+			FileName:        sourceName,
+			AccountName:     account.Name,
+			SHA256:          sha,
+			FirstImportedAt: existing.ImportedAt,
+		}
+	}
+	if !errors.Is(err, domain.ErrNotFound) {
+		return Result{}, err
+	}
+
+	rows, err := profile.Parse(data, account.Currency)
+	if err != nil {
+		return Result{}, fmt.Errorf("%s: %w", sourceName, err)
 	}
 	if len(rows) == 0 {
-		return Result{}, fmt.Errorf("%s: no rows", opts.FilePath)
-	}
-
-	base := filepath.Base(opts.FilePath)
-	base = strings.ReplaceAll(base, " ", "_")
-	storedRel := filepath.Join("imports", sha+"-"+base)
-	storedAbs := filepath.Join(cfg.DataDir, storedRel)
-	if err := os.MkdirAll(filepath.Dir(storedAbs), 0o755); err != nil {
-		return Result{}, err
-	}
-	if err := os.WriteFile(storedAbs, data, 0o644); err != nil {
-		return Result{}, err
+		return Result{}, fmt.Errorf("%s: no rows", sourceName)
 	}
 
 	txs := make([]domain.Transaction, len(rows))
@@ -171,14 +184,27 @@ func Run(ctx context.Context, st *db.Store, cfg config.Config, opts Options) (Re
 			Memo:         r.Memo,
 		}
 		if err := domain.ValidateTransaction(&txs[i]); err != nil {
-			return Result{}, fmt.Errorf("%s: row %d: %w", opts.FilePath, i+1, err)
+			return Result{}, fmt.Errorf("%s: line %d: %w", sourceName, i+2, err)
 		}
 	}
+
+	base := filepath.Base(sourceName)
+	base = strings.ReplaceAll(base, " ", "_")
+	storedRel := filepath.Join("imports", sha+"-"+base)
+	storedAbs := filepath.Join(cfg.DataDir, storedRel)
+	if err := os.MkdirAll(filepath.Dir(storedAbs), 0o755); err != nil {
+		return Result{}, err
+	}
+	if err := os.WriteFile(storedAbs, data, 0o644); err != nil {
+		return Result{}, err
+	}
+
 	imp := domain.Import{
 		AccountID:   account.ID,
 		FileName:    base,
 		StoredPath:  storedRel,
 		SHA256:      sha,
+		Format:      account.Format,
 		PeriodStart: opts.PeriodStart,
 		PeriodEnd:   opts.PeriodEnd,
 		ImportedAt:  time.Now().UTC(),

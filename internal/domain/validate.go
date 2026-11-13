@@ -13,7 +13,22 @@ const (
 	MaxMemo        = 500
 	DateLayout     = "2006-01-02"
 	MonthLayout    = "2006-01"
+
+	FormatAmexCA         = "amex_ca"
+	FormatWealthsimpleCA = "wealthsimple_ca"
 )
+
+// ValidateAccountFormat checks that the format is one of the parser ids.
+func ValidateAccountFormat(format string) error {
+	switch format {
+	case FormatAmexCA, FormatWealthsimpleCA:
+		return nil
+	case "":
+		return Invalid("format", "format is required")
+	default:
+		return Invalid("format", fmt.Sprintf("unknown format %q", format))
+	}
+}
 
 // ValidateAccount normalizes and checks an account.
 func ValidateAccount(a *Account) error {
@@ -30,6 +45,10 @@ func ValidateAccount(a *Account) error {
 	a.Currency = strings.ToUpper(strings.TrimSpace(a.Currency))
 	if !ValidCurrency(a.Currency) {
 		return Invalid("currency", "currency must be three letters")
+	}
+	a.Format = strings.TrimSpace(a.Format)
+	if err := ValidateAccountFormat(a.Format); err != nil {
+		return err
 	}
 	return nil
 }

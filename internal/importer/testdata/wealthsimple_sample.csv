@@ -1,0 +1,9 @@
+transaction_date,transaction_time,account_number,account_type,transaction_type,transaction_sub_type,status,payee,payee_email,amount,currency,notes
+2026-10-02,13:58:29,00000000,Chequing,Prepaid Card,Purchase,Completed,FAKE COFFEE SHOP,,-12.34,CAD,Morning coffee
+2026-10-03,19:25:22,00000000,Chequing,Prepaid Card,Purchase,Completed,FAKE    GROCERY   STORE,,-45.67,CAD,Weekly food
+2026-10-04,09:00:00,00000000,Chequing,Deposit,E Transfer Funding,Completed,,friend@example.com,100.00,CAD,Shared dinner
+2026-10-05,10:00:00,00000000,Chequing,Interest,,Completed,,,0.82,CAD,
+2026-10-06,11:00:00,00000000,Chequing,Prepaid Card,Purchase,Completed,FAKE BOOK STORE,,-20.00,CAD,
+2026-10-07,12:00:00,00000000,Chequing,Prepaid Card,Purchase,Completed,FAKE BUS PASS,,-15.50,CAD,
+2026-10-08,13:00:00,00000000,Chequing,Prepaid Card,Purchase,Completed,FAKE PIZZA,,-30.10,CAD,
+2026-10-09,14:00:00,00000000,Chequing,Prepaid Card,Purchase,Pending,FAKE PENDING SHOP,,-5.00,CAD,

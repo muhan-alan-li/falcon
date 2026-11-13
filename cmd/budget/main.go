@@ -192,6 +192,7 @@ func runAccountAdd(cfg config.Config, args []string) error {
 	name := fs.String("name", "", "account name")
 	typ := fs.String("type", "", "account type")
 	currency := fs.String("currency", "", "currency")
+	format := fs.String("format", "", "statement format id")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -207,6 +208,7 @@ func runAccountAdd(cfg config.Config, args []string) error {
 		Name:     *name,
 		Type:     domain.AccountType(*typ),
 		Currency: *currency,
+		Format:   *format,
 	})
 	if err != nil {
 		return err
@@ -255,7 +257,6 @@ func runImportFile(cfg config.Config, args []string) error {
 	fs.SetOutput(io.Discard)
 	file := fs.String("file", "", "CSV file path")
 	account := fs.String("account", "", "account name")
-	profile := fs.String("profile", "amex_ca", "import profile")
 	periodStart := fs.String("period-start", "", "period start date")
 	periodEnd := fs.String("period-end", "", "period end date")
 	if err := fs.Parse(args); err != nil {
@@ -279,7 +280,6 @@ func runImportFile(cfg config.Config, args []string) error {
 	res, err := importer.Run(context.Background(), st, cfg, importer.Options{
 		FilePath:    *file,
 		AccountName: *account,
-		ProfileName: *profile,
 		PeriodStart: startPtr,
 		PeriodEnd:   endPtr,
 	})
