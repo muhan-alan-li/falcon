@@ -142,7 +142,7 @@ func runServe(cfg config.Config, args []string) error {
 	}
 	root := http.NewServeMux()
 	root.Handle("/api/v1/", api.New(st))
-	root.Handle("/", web.New(st))
+	root.Handle("/", web.New())
 	handler := httpx.SameOriginGuard(root)
 
 	errs := make(chan error, len(addrs))

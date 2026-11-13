@@ -2,49 +2,38 @@ package api
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
-	"time"
 
 	"github.com/muhan-alan-li/falcon/internal/domain"
 )
 
-type dashboardResponse struct {
-	domain.Dashboard
-	Periods []domain.Period `json:"periods"`
-}
-
 func (a *api) dashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	today := time.Now().Format(domain.DateLayout)
-	periods, err := a.st.ListCompletedPeriods(ctx, today)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	start := strings.TrimSpace(r.URL.Query().Get("period_start"))
-	end := strings.TrimSpace(r.URL.Query().Get("period_end"))
-	if (start == "") != (end == "") {
-		writeError(w, domain.Invalid("period", "period_start and period_end are both required"))
-		return
-	}
-	d := domain.Dashboard{
-		Categories: []domain.CategorySpend{},
-		Merchants:  []domain.MerchantSpend{},
-		Recent:     []domain.Transaction{},
-	}
-	if start == "" {
-		if len(periods) > 0 {
-			start, end = periods[0].Start, periods[0].End
+	month := strings.TrimSpace(r.URL.Query().Get("month"))
+	var accountID *int64
+	if v := strings.TrimSpace(r.URL.Query().Get("account_id")); v != "" {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || id <= 0 {
+			writeError(w, domain.Invalid("account_id", "invalid value"))
+			return
 		}
+		accountID = &id
 	}
-	if start != "" {
-		d, err = a.st.Dashboard(ctx, start, end)
+	if month == "" {
+		var err error
+		month, err = a.st.LatestDashboardMonth(ctx, accountID)
 		if err != nil {
 			writeError(w, err)
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, dashboardResponse{Dashboard: d, Periods: periods})
+	d, err := a.st.Dashboard(ctx, month, accountID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
 }
 
 func (a *api) listBudgets(w http.ResponseWriter, r *http.Request) {

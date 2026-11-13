@@ -1,11 +1,14 @@
 package integration_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -43,7 +46,7 @@ func newFixture(t *testing.T) fixture {
 	}
 	root := http.NewServeMux()
 	root.Handle("/api/v1/", api.New(st))
-	root.Handle("/", web.New(st))
+	root.Handle("/", web.New())
 	return fixture{handler: httpx.SameOriginGuard(root), store: st, cfg: cfg}
 }
 
@@ -88,6 +91,32 @@ func (f fixture) do(t *testing.T, method, target, body string, headers map[strin
 	return rec
 }
 
+func (f fixture) doUpload(t *testing.T, fields map[string]string, fileName string, data []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for key, value := range fields {
+		if err := mw.WriteField(key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fw, err := mw.CreateFormFile("file", fileName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/imports", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	return rec
+}
+
 type listResponse struct {
 	Transactions  []domain.Transaction `json:"transactions"`
 	TotalCount    int                  `json:"total_count"`
@@ -104,6 +133,34 @@ func decodeList(t *testing.T, rec *httptest.ResponseRecorder) listResponse {
 		t.Fatalf("decode list: %v: %s", err, rec.Body.String())
 	}
 	return got
+}
+
+func errorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	var body struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode error: %v: %s", err, rec.Body.String())
+	}
+	return body.Error.Code
+}
+
+func errorMessage(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	var body struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode error: %v: %s", err, rec.Body.String())
+	}
+	return body.Error.Message
 }
 
 func TestImportAndDuplicateRefusal(t *testing.T) {
@@ -238,6 +295,163 @@ func TestLabelSetAndClear(t *testing.T) {
 	}
 }
 
+func TestFormatsEndpoint(t *testing.T) {
+	f := newFixture(t)
+	rec := f.do(t, http.MethodGet, "/api/v1/formats", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Formats []struct {
+			ID    string `json:"id"`
+			Label string `json:"label"`
+		} `json:"formats"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Formats) != 2 {
+		t.Fatalf("want 2 formats, got %+v", out.Formats)
+	}
+	if out.Formats[0].ID != domain.FormatAmexCA || out.Formats[1].ID != domain.FormatWealthsimpleCA {
+		t.Fatalf("unexpected formats: %+v", out.Formats)
+	}
+}
+
+func TestUploadImportThroughAPI(t *testing.T) {
+	f := newFixture(t)
+	acct, err := f.store.CreateAccount(context.Background(), domain.Account{
+		Name:     "Chequing",
+		Type:     domain.AccountChequing,
+		Currency: "CAD",
+		Format:   domain.FormatWealthsimpleCA,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := []byte("transaction_date,transaction_time,account_number,account_type,transaction_type,transaction_sub_type,status,payee,payee_email,amount,currency,notes\n" +
+		"2026-10-02,13:58:29,00000000,Chequing,Prepaid Card,Purchase,Completed,FAKE SHOP,,-12.34,CAD,\n" +
+		"2026-10-03,09:00:00,00000000,Chequing,Deposit,E Transfer Funding,Completed,,friend@example.com,100.00,CAD,\n")
+	fields := map[string]string{
+		"account_id":   strconv.FormatInt(acct.ID, 10),
+		"period_start": "2026-10-01",
+		"period_end":   "2026-10-31",
+	}
+	rec := f.doUpload(t, fields, "statement.csv", data)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("want 201, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Import   domain.Import `json:"import"`
+		RowCount int           `json:"row_count"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.RowCount != 2 || out.Import.Format != domain.FormatWealthsimpleCA {
+		t.Fatalf("unexpected import: %+v", out)
+	}
+
+	rec = f.doUpload(t, fields, "statement.csv", data)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("want 409, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = f.do(t, http.MethodGet, "/api/v1/transactions?limit=100", "", nil)
+	got := decodeList(t, rec)
+	if got.TotalCount != 2 {
+		t.Fatalf("want 2 rows, got %d", got.TotalCount)
+	}
+}
+
+func TestUploadImportErrors(t *testing.T) {
+	f := newFixture(t)
+	acct, err := f.store.CreateAccount(context.Background(), domain.Account{
+		Name:     "Chequing",
+		Type:     domain.AccountChequing,
+		Currency: "CAD",
+		Format:   domain.FormatWealthsimpleCA,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	header := "transaction_date,transaction_time,account_number,account_type,transaction_type,transaction_sub_type,status,payee,payee_email,amount,currency,notes\n"
+	good := []byte(header +
+		"2026-10-02,13:58:29,00000000,Chequing,Prepaid Card,Purchase,Completed,FAKE SHOP,,-12.34,CAD,\n")
+	parseFailure := []byte(header +
+		"2026-10-02,13:58:29,00000000,Chequing,Prepaid Card,Purchase,Completed,FAKE SHOP,,bad,CAD,\n")
+	validFields := map[string]string{
+		"account_id":   strconv.FormatInt(acct.ID, 10),
+		"period_start": "2026-10-01",
+		"period_end":   "2026-10-31",
+	}
+
+	cases := []struct {
+		name         string
+		fields       map[string]string
+		data         []byte
+		wantCode     string
+		wantMessages []string
+	}{
+		{
+			name: "bad period",
+			fields: map[string]string{
+				"account_id":   strconv.FormatInt(acct.ID, 10),
+				"period_start": "2026-10-31",
+				"period_end":   "2026-10-01",
+			},
+			data:     good,
+			wantCode: "validation_error",
+		},
+		{
+			name: "unknown account",
+			fields: map[string]string{
+				"account_id":   "9999",
+				"period_start": "2026-10-01",
+				"period_end":   "2026-10-31",
+			},
+			data:     good,
+			wantCode: "validation_error",
+		},
+		{
+			name:         "parse failure",
+			fields:       validFields,
+			data:         parseFailure,
+			wantCode:     "import_failed",
+			wantMessages: []string{"statement.csv", "line 2", "amount"},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rec := f.doUpload(t, c.fields, "statement.csv", c.data)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("want 400, got %d: %s", rec.Code, rec.Body.String())
+			}
+			if code := errorCode(t, rec); code != c.wantCode {
+				t.Fatalf("code = %q; want %q", code, c.wantCode)
+			}
+			msg := errorMessage(t, rec)
+			for _, want := range c.wantMessages {
+				if !strings.Contains(msg, want) {
+					t.Fatalf("message does not contain %q: %s", want, msg)
+				}
+			}
+		})
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/imports", strings.NewReader("x"))
+	req.ContentLength = (64 << 20) + 1
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=test")
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("want 413, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if code := errorCode(t, rec); code != "file_too_large" {
+		t.Fatalf("code = %q; want file_too_large", code)
+	}
+}
+
 func TestWebPageStatus(t *testing.T) {
 	f := newFixture(t)
 	f.importFixture(t)
@@ -250,15 +464,23 @@ func TestWebPageStatus(t *testing.T) {
 		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
 			t.Fatalf("%s: want text/html, got %q", target, ct)
 		}
-		if !strings.Contains(rec.Body.String(), "<html") {
-			t.Fatalf("%s: full page is missing html", target)
+		if !strings.Contains(rec.Body.String(), `<div id="root"></div>`) {
+			t.Fatalf("%s: client root is missing", target)
 		}
 	}
 
-	for _, target := range []string{"/static/htmx.min.js", "/static/app.css"} {
-		rec := f.do(t, http.MethodGet, target, "", nil)
+	index := f.do(t, http.MethodGet, "/transactions", "", nil).Body.String()
+	assets := regexp.MustCompile(`(?:src|href)="(/assets/[^"]+)"`).FindAllStringSubmatch(index, -1)
+	if len(assets) < 2 {
+		t.Fatalf("want script and style assets, got %d", len(assets))
+	}
+	for _, match := range assets {
+		rec := f.do(t, http.MethodGet, match[1], "", nil)
 		if rec.Code != http.StatusOK {
-			t.Fatalf("%s: want 200, got %d", target, rec.Code)
+			t.Fatalf("%s: want 200, got %d", match[1], rec.Code)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
+			t.Fatalf("%s: want immutable cache, got %q", match[1], got)
 		}
 	}
 }

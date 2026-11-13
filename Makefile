@@ -17,38 +17,43 @@ ADDR_FILE ?= $(DATA_DIR)/budget.addr
 SERVICE ?= budget
 SERVICE_FILE ?= $(HOME)/.config/systemd/user/$(SERVICE).service
 SYSTEMCTL ?= systemctl --user
+INSTALL_BIN ?= $(HOME)/.local/bin/budget
 
 # Tailscale settings.
 TAILSCALE ?= tailscale
 TAILNET_PORT ?= 8080
 TAILNET_IP ?= $(shell $(TAILSCALE) ip -4 2>/dev/null | head -n 1)
 TAILNET_ADDR ?= $(TAILNET_IP):$(TAILNET_PORT)
+HOSTED_ADDR ?= 127.0.0.1:$(TAILNET_PORT)
 
 # Account, import, export, and backup settings.
 ACCOUNT ?= Amex
 TYPE ?= credit_card
 CURRENCY ?= CAD
-PROFILE ?= amex_ca
 FILE ?= activity.csv
 PERIOD_START ?=
 PERIOD_END ?=
 OUT ?= transactions.csv
 BACKUP_OUT ?=
 
-.PHONY: help build run start stop status logs open install-service tailnet migrate account import import-list export backup test vet bench css css-install clean
+.PHONY: help web-install web-build web-typecheck web-test build test vet bench migrate serve dev-client dev-api deploy relaunch restart start stop status logs open tailnet health account import import-list export backup clean
 
 .DEFAULT_GOAL := help
 
 help:
 	@echo "Budget commands:"
-	@echo "  make run        Build, migrate, and serve in the foreground"
-	@echo "  make start      Start the user service, or a background process"
-	@echo "  make install-service  Install and start the user service"
-	@echo "  make tailnet    Start the service and show the tailnet address"
+	@echo "  make serve      Build, migrate, and serve in the foreground"
+	@echo "  make dev-client Run the Vite development server"
+	@echo "  make dev-api    Build, migrate, and run the Go server"
+	@echo "  make deploy     Build, install, restart, and check the service"
+	@echo "  make restart    Restart the service and check it"
+	@echo "  make start      Start the service or a background process"
 	@echo "  make stop       Stop the service or the background process"
-	@echo "  make status     Show the server state"
-	@echo "  make logs       Follow the background server log"
-	@echo "  make open       Open the web client in a browser"
+	@echo "  make status     Show the service state and URLs"
+	@echo "  make logs       Follow the service log file"
+	@echo "  make open       Open the local URL"
+	@echo "  make tailnet    Deploy and print the URLs"
+	@echo "  make health     Check the local health endpoint"
 	@echo "  make migrate    Apply database migrations"
 	@echo ""
 	@echo "Data commands:"
@@ -59,34 +64,98 @@ help:
 	@echo "  make backup     Write a database backup"
 	@echo ""
 	@echo "Development:"
-	@echo "  make build      Build the binary"
-	@echo "  make test       Run all tests"
-	@echo "  make vet        Run go vet"
-	@echo "  make bench      Run the performance benchmark"
-	@echo "  make css        Rebuild CSS from the current templates"
-	@echo "  make css-install  Install Node packages, then rebuild CSS"
-	@echo "  make clean      Remove the binary"
+	@echo "  make web-install  Install Node packages"
+	@echo "  make web-build    Build the client"
+	@echo "  make web-typecheck  Check client types"
+	@echo "  make web-test     Run the client tests"
+	@echo "  make build        Build the client and the binary"
+	@echo "  make test         Run the client and Go tests"
+	@echo "  make vet          Run go vet"
+	@echo "  make bench        Run the integration benchmark"
+	@echo "  make clean        Remove the local binary"
 	@echo ""
-	@echo "Settings: DATA_DIR=$(DATA_DIR) ADDR=$(ADDR) GO=$(GO)"
-	@echo "Tailnet: TAILNET_ADDR=$(TAILNET_ADDR)"
-	@echo "Example: make start ADDR=127.0.0.1:8090"
-	@echo "Example: make tailnet TAILNET_PORT=8090"
+	@echo "Settings: DATA_DIR=$(DATA_DIR) ADDR=$(ADDR) HOSTED=$(HOSTED_ADDR) GO=$(GO)"
+	@echo "Tailnet: http://$(TAILNET_ADDR)"
 
-build:
+web-install:
+	$(NPM) ci
+
+web-build:
+	$(NPM) run build
+
+web-typecheck:
+	$(NPM) run typecheck
+
+web-test:
+	$(NPM) test
+
+build: web-build
 	$(GO) build -o $(BIN) ./cmd/budget
 
-run: build
-	./$(BIN) --data-dir $(DATA_DIR) migrate
-	./$(BIN) --data-dir $(DATA_DIR) serve --addr $(ADDR)
+test: web-test
+	$(GO) test ./...
+
+vet:
+	$(GO) vet ./...
+
+bench:
+	$(GO) test ./internal/integration/ -run '^$$' -bench . -benchtime=3s
 
 migrate: build
 	./$(BIN) --data-dir $(DATA_DIR) migrate
+
+serve: build
+	./$(BIN) --data-dir $(DATA_DIR) migrate
+	./$(BIN) --data-dir $(DATA_DIR) serve --addr $(ADDR)
+
+dev-client:
+	$(NPM) run dev
+
+dev-api: build
+	./$(BIN) --data-dir $(DATA_DIR) migrate
+	./$(BIN) --data-dir $(DATA_DIR) serve --addr $(ADDR)
+
+deploy: build
+	@if [ -z "$(TAILNET_IP)" ]; then \
+		echo "Tailscale is not connected. Run: tailscale up"; \
+		exit 1; \
+	fi
+	install -Dm755 $(BIN) $(INSTALL_BIN)
+	install -Dm644 deploy/budget.service $(SERVICE_FILE)
+	$(SYSTEMCTL) daemon-reload
+	$(SYSTEMCTL) enable $(SERVICE)
+	$(SYSTEMCTL) restart $(SERVICE)
+	rm -f "$(PID_FILE)" "$(ADDR_FILE)"
+	@$(MAKE) --no-print-directory health
+
+relaunch: deploy
+
+restart:
+	$(SYSTEMCTL) restart $(SERVICE)
+	@$(MAKE) --no-print-directory health
+
+health:
+	@if ! command -v curl >/dev/null 2>&1; then \
+		echo "curl is required for the health check"; \
+		exit 1; \
+	fi; \
+	i=0; \
+	while [ $$i -lt 20 ]; do \
+		if curl -fsS "http://$(HOSTED_ADDR)/api/v1/health" >/dev/null 2>&1; then \
+			echo "Health check passed"; \
+			exit 0; \
+		fi; \
+		i=$$((i + 1)); \
+		sleep 0.25; \
+	done; \
+	echo "The health check failed. Read $(LOG_FILE)."; \
+	exit 1
 
 start: build
 	@if [ -f "$(SERVICE_FILE)" ]; then \
 		$(SYSTEMCTL) start $(SERVICE); \
 		echo "Budget service started"; \
-		echo "Local: http://127.0.0.1:8080"; \
+		echo "Local: http://$(HOSTED_ADDR)"; \
 		echo "Tailnet: http://$(TAILNET_ADDR)"; \
 		exit 0; \
 	fi; \
@@ -143,11 +212,11 @@ status:
 	@if [ -f "$(SERVICE_FILE)" ]; then \
 		if $(SYSTEMCTL) is-active --quiet $(SERVICE); then \
 			echo "Budget service is running"; \
-			echo "Local: http://127.0.0.1:8080"; \
-			echo "Tailnet: http://$(TAILNET_ADDR)"; \
 		else \
 			echo "Budget service is stopped"; \
 		fi; \
+		echo "Local: http://$(HOSTED_ADDR)"; \
+		echo "Tailnet: http://$(TAILNET_ADDR)"; \
 		exit 0; \
 	fi; \
 	run_addr=$$(cat "$(ADDR_FILE)" 2>/dev/null || echo "$(ADDR)"); \
@@ -167,31 +236,15 @@ logs:
 
 open:
 	@if [ -f "$(SERVICE_FILE)" ] && $(SYSTEMCTL) is-active --quiet $(SERVICE); then \
-		url="http://127.0.0.1:8080"; \
+		url="http://$(HOSTED_ADDR)"; \
 	else \
 		url="http://$$(cat "$(ADDR_FILE)" 2>/dev/null || echo "$(ADDR)")"; \
 	fi; \
 	xdg-open "$$url" >/dev/null 2>&1 || echo "Open $$url"
 
-install-service: build
-	@if [ -z "$(TAILNET_IP)" ]; then \
-		echo "Tailscale is not connected. Run: tailscale up"; \
-		exit 1; \
-	fi
-	install -Dm755 $(BIN) $(HOME)/.local/bin/budget
-	install -Dm644 deploy/budget.service $(SERVICE_FILE)
-	$(SYSTEMCTL) daemon-reload
-	$(SYSTEMCTL) enable $(SERVICE)
-	$(SYSTEMCTL) restart $(SERVICE)
-	rm -f "$(PID_FILE)" "$(ADDR_FILE)"
-	@echo "Budget service installed and started."
-	@echo "Local: http://127.0.0.1:8080"
-	@echo "Tailnet: http://$(TAILNET_ADDR)"
-
-tailnet: install-service
+tailnet: deploy
+	@echo "Local URL: http://$(HOSTED_ADDR)"
 	@echo "Tailnet URL: http://$(TAILNET_ADDR)"
-	@echo "Local URL: http://127.0.0.1:8080"
-	@$(TAILSCALE) serve status 2>/dev/null || true
 
 account: build
 	./$(BIN) --data-dir $(DATA_DIR) account add \
@@ -203,7 +256,7 @@ import: build
 		exit 1; \
 	fi
 	./$(BIN) --data-dir $(DATA_DIR) import \
-		--file "$(FILE)" --account "$(ACCOUNT)" --profile "$(PROFILE)" \
+		--file "$(FILE)" --account "$(ACCOUNT)" \
 		$(if $(strip $(PERIOD_START)),--period-start "$(PERIOD_START)") \
 		$(if $(strip $(PERIOD_END)),--period-end "$(PERIOD_END)")
 
@@ -216,22 +269,6 @@ export: build
 
 backup: build
 	./$(BIN) --data-dir $(DATA_DIR) backup $(if $(strip $(BACKUP_OUT)),--out "$(BACKUP_OUT)")
-
-test:
-	$(GO) test ./...
-
-vet:
-	$(GO) vet ./...
-
-bench:
-	$(GO) test ./internal/integration/ -run '^$$' -bench . -benchtime=3s
-
-css:
-	$(NPM) run css
-
-css-install:
-	$(NPM) install
-	$(NPM) run css
 
 clean:
 	rm -f $(BIN)

@@ -5,13 +5,13 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/muhan-alan-li/falcon/internal/api"
 	"github.com/muhan-alan-li/falcon/internal/db"
@@ -57,11 +57,82 @@ func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
 	return v
 }
 
+const wealthsimpleHeader = "transaction_date,transaction_time,account_number,account_type,transaction_type,transaction_sub_type,status,payee,payee_email,amount,currency,notes\n"
+
+func wealthsimpleCSV(rows ...string) []byte {
+	var b strings.Builder
+	b.WriteString(wealthsimpleHeader)
+	for _, row := range rows {
+		b.WriteString(row)
+		b.WriteString("\n")
+	}
+	return []byte(b.String())
+}
+
+func doUpload(t *testing.T, h http.Handler, fields map[string]string, fileName string, data []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for key, value := range fields {
+		if err := mw.WriteField(key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fw, err := mw.CreateFormFile("file", fileName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/api/v1/imports", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func errorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	var body struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode error: %v body=%s", err, rec.Body.String())
+	}
+	return body.Error.Code
+}
+
+func errorMessage(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	var body struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode error: %v body=%s", err, rec.Body.String())
+	}
+	return body.Error.Message
+}
+
 func mustAccount(t *testing.T, st *db.Store, name string) domain.Account {
+	t.Helper()
+	return mustAccountFormat(t, st, name, domain.FormatAmexCA)
+}
+
+func mustAccountFormat(t *testing.T, st *db.Store, name, format string) domain.Account {
 	t.Helper()
 	a, err := st.CreateAccount(context.Background(), domain.Account{
 		Name: name, Type: domain.AccountCreditCard, Currency: "CAD",
-		Format: domain.FormatAmexCA,
+		Format: format,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -111,7 +182,7 @@ func TestAccountCreateAndDuplicate(t *testing.T) {
 		t.Fatalf("want 201 got %d: %s", rec.Code, rec.Body.String())
 	}
 	acct := decode[domain.Account](t, rec)
-	if acct.Name != "Amex" || acct.ID == 0 {
+	if acct.Name != "Amex" || acct.ID == 0 || acct.Format != domain.FormatAmexCA {
 		t.Fatalf("bad account: %+v", acct)
 	}
 	rec = doJSON(t, h, "POST", "/api/v1/accounts", map[string]any{
@@ -119,6 +190,12 @@ func TestAccountCreateAndDuplicate(t *testing.T) {
 	})
 	if rec.Code != 409 {
 		t.Fatalf("want 409 got %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, "POST", "/api/v1/accounts", map[string]any{
+		"name": "Bad", "type": "credit_card", "currency": "CAD", "format": "unknown",
+	})
+	if rec.Code != 400 {
+		t.Fatalf("want 400 got %d: %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -250,6 +327,36 @@ func TestPatchSetAndClearLabel(t *testing.T) {
 	}
 }
 
+func TestPatchAccount(t *testing.T) {
+	st, h := newHandler(t)
+	cad := mustAccount(t, st, "Amex")
+	usd, err := st.CreateAccount(context.Background(), domain.Account{
+		Name: "US Visa", Type: domain.AccountCreditCard, Currency: "USD",
+		Format: domain.FormatAmexCA,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx := mustTx(t, st, domain.Transaction{AccountID: cad.ID, PostedOn: "2026-10-28", AmountMinor: -1000, Payee: "Store"})
+
+	rec := doJSON(t, h, "PATCH", "/api/v1/transactions/"+itoa(tx.ID), map[string]any{"account_id": usd.ID})
+	if rec.Code != 200 {
+		t.Fatalf("want 200 got %d: %s", rec.Code, rec.Body.String())
+	}
+	got := decode[domain.Transaction](t, rec)
+	if got.AccountID != usd.ID || got.AccountName != "US Visa" {
+		t.Fatalf("account not changed: %+v", got)
+	}
+	if got.Currency != "USD" {
+		t.Fatalf("currency not changed: %+v", got)
+	}
+
+	rec = doJSON(t, h, "PATCH", "/api/v1/transactions/"+itoa(tx.ID), map[string]any{"account_id": 9999})
+	if rec.Code != 400 {
+		t.Fatalf("want 400 got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestDeleteHidesTransaction(t *testing.T) {
 	st, h := newHandler(t)
 	acct := mustAccount(t, st, "Amex")
@@ -311,23 +418,6 @@ func TestExportCSV(t *testing.T) {
 	}
 }
 
-func TestSpendReport(t *testing.T) {
-	st, h := newHandler(t)
-	acct := mustAccount(t, st, "Amex")
-	food := mustLabel(t, st, "Food")
-	mustTx(t, st, domain.Transaction{AccountID: acct.ID, PostedOn: "2026-10-01", AmountMinor: -1000, Payee: "A", LabelID: &food.ID})
-	mustTx(t, st, domain.Transaction{AccountID: acct.ID, PostedOn: "2026-10-02", AmountMinor: -500, Payee: "B"})
-
-	rec := doJSON(t, h, "GET", "/api/v1/reports/spend-by-label?month=2026-10", nil)
-	if rec.Code != 200 {
-		t.Fatalf("want 200 got %d: %s", rec.Code, rec.Body.String())
-	}
-	report := decode[domain.SpendReport](t, rec)
-	if report.Month != "2026-10" || report.TotalSpendMinor != 1500 || len(report.Rows) != 2 {
-		t.Fatalf("bad report: %+v", report)
-	}
-}
-
 func TestBadJSONReturns400(t *testing.T) {
 	_, h := newHandler(t)
 	req := httptest.NewRequest("POST", "/api/v1/accounts", strings.NewReader("{bad"))
@@ -352,43 +442,24 @@ func TestDashboardAndBudgets(t *testing.T) {
 	if _, err := st.SetBudget(ctx, food.ID, 10000); err != nil {
 		t.Fatal(err)
 	}
-	end := time.Now().AddDate(0, 0, -1).Format(domain.DateLayout)
-	start := end
-	if _, err := st.CreateImport(ctx, domain.Import{
-		AccountID:   acct.ID,
-		FileName:    "period.csv",
-		StoredPath:  "imports/period.csv",
-		SHA256:      "api-period",
-		PeriodStart: &start,
-		PeriodEnd:   &end,
-		ImportedAt:  time.Now().UTC(),
-	}, nil); err != nil {
-		t.Fatal(err)
-	}
 	mustTx(t, st, domain.Transaction{
-		AccountID: acct.ID, PostedOn: end, AmountMinor: -15000,
+		AccountID: acct.ID, PostedOn: "2026-10-15", AmountMinor: -15000,
 		Payee: "Grocer", LabelID: &food.ID,
 	})
 
-	rec := doJSON(t, h, "GET", "/api/v1/dashboard", nil)
+	rec := doJSON(t, h, "GET", "/api/v1/dashboard?month=2026-10", nil)
 	if rec.Code != 200 {
 		t.Fatalf("want 200 got %d: %s", rec.Code, rec.Body.String())
 	}
-	var d struct {
-		domain.Dashboard
-		Periods []domain.Period `json:"periods"`
-	}
+	var d domain.Dashboard
 	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
 		t.Fatal(err)
 	}
-	if d.Period == nil || d.MoneyOut != 15000 || len(d.Categories) != 1 {
+	if d.Month != "2026-10" || d.MoneyOut != 15000 || len(d.Categories) != 1 {
 		t.Fatalf("unexpected dashboard: %+v", d)
 	}
 	if d.Categories[0].OverBudgetByMinor != 5000 || d.OverBudgetCount != 1 {
 		t.Fatalf("unexpected budget status: %+v", d.Categories[0])
-	}
-	if len(d.Periods) != 1 {
-		t.Fatalf("want one period, got %+v", d.Periods)
 	}
 
 	rec = doJSON(t, h, "GET", "/api/v1/budgets", nil)
@@ -424,19 +495,261 @@ func TestDashboardAndBudgets(t *testing.T) {
 	}
 }
 
-func TestDashboardWithoutPeriod(t *testing.T) {
-	_, h := newHandler(t)
+func TestDashboardDefaultsToLatestMonth(t *testing.T) {
+	st, h := newHandler(t)
+	acct := mustAccount(t, st, "Amex")
+	mustTx(t, st, domain.Transaction{
+		AccountID: acct.ID, PostedOn: "2026-08-15", AmountMinor: -1000, Payee: "Old",
+	})
+	mustTx(t, st, domain.Transaction{
+		AccountID: acct.ID, PostedOn: "2026-10-15", AmountMinor: -2000, Payee: "New",
+	})
 	rec := doJSON(t, h, "GET", "/api/v1/dashboard", nil)
 	if rec.Code != 200 {
-		t.Fatalf("want 200 got %d", rec.Code)
+		t.Fatalf("want 200 got %d: %s", rec.Code, rec.Body.String())
 	}
-	var d struct {
-		Period *domain.Period `json:"period"`
-	}
+	var d domain.Dashboard
 	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
 		t.Fatal(err)
 	}
-	if d.Period != nil {
-		t.Fatalf("want no period, got %+v", d.Period)
+	if d.Month != "2026-10" || d.MoneyOut != 2000 {
+		t.Fatalf("unexpected dashboard: %+v", d)
+	}
+}
+
+func TestDashboardInvalidMonthAndAccount(t *testing.T) {
+	_, h := newHandler(t)
+	rec := doJSON(t, h, "GET", "/api/v1/dashboard?month=2026-13", nil)
+	if rec.Code != 400 {
+		t.Fatalf("want 400 got %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, "GET", "/api/v1/dashboard?account_id=0", nil)
+	if rec.Code != 400 {
+		t.Fatalf("want 400 got %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, "GET", "/api/v1/dashboard?account_id=abc", nil)
+	if rec.Code != 400 {
+		t.Fatalf("want 400 got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDashboardAccountFilter(t *testing.T) {
+	st, h := newHandler(t)
+	a1 := mustAccount(t, st, "Amex")
+	a2, err := st.CreateAccount(context.Background(), domain.Account{Name: "Visa", Type: domain.AccountCreditCard, Currency: "CAD", Format: domain.FormatAmexCA})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustTx(t, st, domain.Transaction{AccountID: a1.ID, PostedOn: "2026-10-01", AmountMinor: -1000, Payee: "A1"})
+	mustTx(t, st, domain.Transaction{AccountID: a2.ID, PostedOn: "2026-10-02", AmountMinor: -2000, Payee: "A2"})
+	rec := doJSON(t, h, "GET", "/api/v1/dashboard?month=2026-10&account_id="+strconv.FormatInt(a1.ID, 10), nil)
+	if rec.Code != 200 {
+		t.Fatalf("want 200 got %d: %s", rec.Code, rec.Body.String())
+	}
+	var d domain.Dashboard
+	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.MoneyOut != 1000 || d.TransactionCount != 1 {
+		t.Fatalf("unexpected dashboard: %+v", d)
+	}
+}
+
+func TestListFormats(t *testing.T) {
+	_, h := newHandler(t)
+	rec := doJSON(t, h, "GET", "/api/v1/formats", nil)
+	if rec.Code != 200 {
+		t.Fatalf("want 200 got %d: %s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Formats []struct {
+			ID    string `json:"id"`
+			Label string `json:"label"`
+		} `json:"formats"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Formats) != 2 {
+		t.Fatalf("want 2 formats, got %+v", out.Formats)
+	}
+	if out.Formats[0].ID != domain.FormatAmexCA || out.Formats[0].Label != "Amex Canada" {
+		t.Fatalf("unexpected first format: %+v", out.Formats[0])
+	}
+	if out.Formats[1].ID != domain.FormatWealthsimpleCA || out.Formats[1].Label != "Wealthsimple Canada" {
+		t.Fatalf("unexpected second format: %+v", out.Formats[1])
+	}
+}
+
+func TestImportUpload(t *testing.T) {
+	st, h := newHandler(t)
+	acct := mustAccountFormat(t, st, "Chequing", domain.FormatWealthsimpleCA)
+	data := wealthsimpleCSV(
+		"2026-10-02,13:58:29,00000000,Chequing,Prepaid Card,Purchase,Completed,FAKE SHOP,,-12.34,CAD,note",
+		"2026-10-03,09:00:00,00000000,Chequing,Deposit,E Transfer Funding,Completed,,friend@example.com,100.00,CAD,",
+	)
+	rec := doUpload(t, h, map[string]string{
+		"account_id":   itoa(acct.ID),
+		"period_start": "2026-10-01",
+		"period_end":   "2026-10-31",
+	}, "statement.csv", data)
+	if rec.Code != 201 {
+		t.Fatalf("want 201 got %d: %s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Import   domain.Import `json:"import"`
+		RowCount int           `json:"row_count"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.RowCount != 2 || out.Import.RowCount != 2 {
+		t.Fatalf("unexpected row count: %+v", out)
+	}
+	if out.Import.AccountID != acct.ID || out.Import.Format != domain.FormatWealthsimpleCA {
+		t.Fatalf("unexpected import: %+v", out.Import)
+	}
+	if out.Import.FileName != "statement.csv" {
+		t.Fatalf("file name = %q; want statement.csv", out.Import.FileName)
+	}
+	if out.Import.PeriodStart == nil || *out.Import.PeriodStart != "2026-10-01" {
+		t.Fatalf("unexpected period start: %+v", out.Import.PeriodStart)
+	}
+	if out.Import.PeriodEnd == nil || *out.Import.PeriodEnd != "2026-10-31" {
+		t.Fatalf("unexpected period end: %+v", out.Import.PeriodEnd)
+	}
+
+	rec = doJSON(t, h, "GET", "/api/v1/transactions", nil)
+	page := decode[domain.TransactionPage](t, rec)
+	if page.TotalCount != 2 {
+		t.Fatalf("want 2 transactions, got %+v", page)
+	}
+}
+
+func TestImportDuplicateHash(t *testing.T) {
+	st, h := newHandler(t)
+	acct := mustAccountFormat(t, st, "Chequing", domain.FormatWealthsimpleCA)
+	data := wealthsimpleCSV(
+		"2026-10-02,13:58:29,00000000,Chequing,Prepaid Card,Purchase,Completed,FAKE SHOP,,-12.34,CAD,",
+	)
+	fields := map[string]string{
+		"account_id":   itoa(acct.ID),
+		"period_start": "2026-10-01",
+		"period_end":   "2026-10-31",
+	}
+	rec := doUpload(t, h, fields, "statement.csv", data)
+	if rec.Code != 201 {
+		t.Fatalf("want 201 got %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = doUpload(t, h, fields, "statement.csv", data)
+	if rec.Code != 409 {
+		t.Fatalf("want 409 got %d: %s", rec.Code, rec.Body.String())
+	}
+	if code := errorCode(t, rec); code != "duplicate_hash" {
+		t.Fatalf("code = %q; want duplicate_hash", code)
+	}
+	msg := errorMessage(t, rec)
+	for _, want := range []string{"statement.csv", "Chequing", "sha256"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("message does not contain %q: %s", want, msg)
+		}
+	}
+
+	rec = doJSON(t, h, "GET", "/api/v1/transactions", nil)
+	page := decode[domain.TransactionPage](t, rec)
+	if page.TotalCount != 1 {
+		t.Fatalf("want 1 transaction after refusal, got %+v", page)
+	}
+}
+
+func TestImportBadPeriod(t *testing.T) {
+	st, h := newHandler(t)
+	acct := mustAccountFormat(t, st, "Chequing", domain.FormatWealthsimpleCA)
+	data := wealthsimpleCSV(
+		"2026-10-02,13:58:29,00000000,Chequing,Prepaid Card,Purchase,Completed,FAKE SHOP,,-12.34,CAD,",
+	)
+	cases := []map[string]string{
+		{
+			"account_id":   itoa(acct.ID),
+			"period_start": "2026-10-31",
+			"period_end":   "2026-10-01",
+		},
+		{
+			"account_id":   itoa(acct.ID),
+			"period_start": "2026-13-01",
+			"period_end":   "2026-10-31",
+		},
+	}
+	for _, fields := range cases {
+		rec := doUpload(t, h, fields, "statement.csv", data)
+		if rec.Code != 400 {
+			t.Fatalf("want 400 got %d: %s", rec.Code, rec.Body.String())
+		}
+		if code := errorCode(t, rec); code != "validation_error" {
+			t.Fatalf("code = %q; want validation_error", code)
+		}
+	}
+}
+
+func TestImportUnknownAccount(t *testing.T) {
+	_, h := newHandler(t)
+	data := wealthsimpleCSV(
+		"2026-10-02,13:58:29,00000000,Chequing,Prepaid Card,Purchase,Completed,FAKE SHOP,,-12.34,CAD,",
+	)
+	rec := doUpload(t, h, map[string]string{
+		"account_id":   "9999",
+		"period_start": "2026-10-01",
+		"period_end":   "2026-10-31",
+	}, "statement.csv", data)
+	if rec.Code != 400 {
+		t.Fatalf("want 400 got %d: %s", rec.Code, rec.Body.String())
+	}
+	if code := errorCode(t, rec); code != "validation_error" {
+		t.Fatalf("code = %q; want validation_error", code)
+	}
+}
+
+func TestImportParseFailure(t *testing.T) {
+	st, h := newHandler(t)
+	acct := mustAccountFormat(t, st, "Chequing", domain.FormatWealthsimpleCA)
+	data := wealthsimpleCSV(
+		"2026-10-02,13:58:29,00000000,Chequing,Prepaid Card,Purchase,Completed,FAKE SHOP,,bad,CAD,",
+	)
+	rec := doUpload(t, h, map[string]string{
+		"account_id":   itoa(acct.ID),
+		"period_start": "2026-10-01",
+		"period_end":   "2026-10-31",
+	}, "statement.csv", data)
+	if rec.Code != 400 {
+		t.Fatalf("want 400 got %d: %s", rec.Code, rec.Body.String())
+	}
+	if code := errorCode(t, rec); code != "import_failed" {
+		t.Fatalf("code = %q; want import_failed", code)
+	}
+	msg := errorMessage(t, rec)
+	for _, want := range []string{"statement.csv", "line 2", "amount"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("message does not contain %q: %s", want, msg)
+		}
+	}
+	rec = doJSON(t, h, "GET", "/api/v1/transactions", nil)
+	page := decode[domain.TransactionPage](t, rec)
+	if page.TotalCount != 0 {
+		t.Fatalf("parse failure wrote rows: %+v", page)
+	}
+}
+
+func TestImportOversize(t *testing.T) {
+	_, h := newHandler(t)
+	req := httptest.NewRequest("POST", "/api/v1/imports", strings.NewReader("x"))
+	req.ContentLength = (64 << 20) + 1
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=test")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("want 413 got %d: %s", rec.Code, rec.Body.String())
+	}
+	if code := errorCode(t, rec); code != "file_too_large" {
+		t.Fatalf("code = %q; want file_too_large", code)
 	}
 }

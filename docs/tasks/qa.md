@@ -27,7 +27,7 @@ Do not edit `go.mod` or `go.sum` unless a new test dependency is necessary. Pref
 
 ## Work
 
-1. Run `go test ./...`, `go vet ./...`, and `go build ./...`.
+1. Run `npm run typecheck`, `npm test`, `go test ./...`, `go vet ./...`, and `go build ./...`.
 2. Build the binary. Use a temporary data directory.
 3. Run these steps:
    - `migrate`
@@ -39,22 +39,27 @@ Do not edit `go.mod` or `go.sum` unless a new test dependency is necessary. Pref
    - `backup`
 4. Start `serve` on `127.0.0.1` with a free port. Use a short shell wait. When it is up, test:
    - `/api/v1/health`
-   - accounts, labels, transactions, report, imports
+   - accounts, labels, transactions, dashboard, budgets, imports
    - create a label, set it on a transaction, then clear it
    - exclude a transaction and check the total
    - export CSV
-   - the web pages `/transactions`, `/labels`, `/accounts`, `/reports`, `/imports`
-   - `/static/htmx.min.js` and `/static/app.css`
+   - the client pages `/dashboard`, `/transactions`, `/setup`, `/imports`
+   - the old routes `/labels`, `/budgets`, `/accounts`, and `/reports` redirect
+   - the client assets under `/assets/`
+   - a client route returns `index.html`
+   - a missing asset returns 404
    - a cross-origin mutation returns 403
-5. Check NFR-4. Search templates and static files for `http://` and `https://` that load a resource. Report any CDN use.
-6. Add an automated integration test in `internal/integration/`. Cover import, duplicate refusal, API list, label set and clear, and web page status. Use `httptest`.
+5. Check NFR-4. Search `web/dist/index.html` and the client assets for `http://` and `https://` that load a resource. Report any CDN use.
+6. Add an automated integration test in `internal/integration/`. Cover import, duplicate refusal, API list, label set and clear, and client delivery. Use `httptest`.
 7. Add a benchmark for NFR-3 in `internal/integration/`. Seed 10,000 transactions. Measure one HTTP request for 100 rows through the API handler. Report `ns/op`.
-8. Add a `Makefile` with `build`, `test`, `vet`, and `css` targets.
+8. Add a `Makefile` with `build`, `web-build`, `web-test`, `test`, and `vet` targets.
 9. Write `docs/qa-report.md`. Record each command, the result, and any gap. State the NFR-3 number.
 
 ## Acceptance
 
 ```sh
+npm run typecheck
+npm test
 go test ./...
 go vet ./...
 go build ./...

@@ -99,6 +99,7 @@ type TransactionPage struct {
 
 // TransactionPatch holds a partial update. A nil field keeps the old value.
 type TransactionPatch struct {
+	AccountID         *int64
 	PostedOn          *string
 	TransactedOn      *string
 	ClearTransactedOn bool
@@ -108,24 +109,6 @@ type TransactionPatch struct {
 	LabelID           *int64
 	ClearLabel        bool
 	Excluded          *bool
-}
-
-type SpendRow struct {
-	LabelID          *int64 `json:"label_id"`
-	LabelName        string `json:"label_name"`
-	SpendMinor       int64  `json:"spend_minor"`
-	TransactionCount int    `json:"transaction_count"`
-}
-
-type SpendReport struct {
-	Month           string     `json:"month"`
-	Rows            []SpendRow `json:"rows"`
-	TotalSpendMinor int64      `json:"total_spend_minor"`
-}
-
-type Period struct {
-	Start string `json:"start"`
-	End   string `json:"end"`
 }
 
 type Budget struct {
@@ -141,7 +124,6 @@ type CategorySpend struct {
 	SpendMinor         int64  `json:"spend_minor"`
 	TransactionCount   int    `json:"transaction_count"`
 	MonthlyBudgetMinor *int64 `json:"monthly_budget_minor"`
-	PeriodBudgetMinor  *int64 `json:"period_budget_minor"`
 	RemainingMinor     *int64 `json:"remaining_minor"`
 	OverBudget         bool   `json:"over_budget"`
 	OverBudgetByMinor  int64  `json:"over_budget_by_minor"`
@@ -155,8 +137,7 @@ type MerchantSpend struct {
 }
 
 type Dashboard struct {
-	Period               *Period         `json:"period"`
-	Months               int             `json:"months"`
+	Month                string          `json:"month"`
 	Days                 int             `json:"days"`
 	MoneyIn              int64           `json:"money_in"`
 	MoneyOut             int64           `json:"money_out"`

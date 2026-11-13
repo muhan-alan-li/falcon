@@ -45,6 +45,9 @@ type Format struct {
 
 type Options struct {
 	FilePath    string
+	FileName    string
+	Data        []byte
+	AccountID   int64
 	AccountName string
 	PeriodStart *string
 	PeriodEnd   *string
@@ -110,21 +113,18 @@ func Formats() []Format {
 // Run imports one CSV file. Run checks the hash before it parses rows.
 // Run writes the file copy and all rows in one transaction.
 func Run(ctx context.Context, st *db.Store, cfg config.Config, opts Options) (Result, error) {
-	if opts.AccountName == "" {
+	if opts.AccountID <= 0 && opts.AccountName == "" {
 		return Result{}, domain.Invalid("account", "account is required")
 	}
-	if opts.FilePath == "" {
+	if opts.FilePath == "" && opts.FileName == "" && opts.Data == nil {
 		return Result{}, domain.Invalid("file", "file is required")
 	}
 	if err := validatePeriod(opts.PeriodStart, opts.PeriodEnd); err != nil {
 		return Result{}, err
 	}
 
-	account, err := st.GetAccountByName(ctx, opts.AccountName)
+	account, err := resolveAccount(ctx, st, opts)
 	if err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			return Result{}, domain.Invalid("account", "account does not exist")
-		}
 		return Result{}, err
 	}
 	if account.Format == "" {
@@ -138,14 +138,24 @@ func Run(ctx context.Context, st *db.Store, cfg config.Config, opts Options) (Re
 				account.Name, account.Format, strings.Join(ProfileNames(), ", ")))
 	}
 
-	data, err := os.ReadFile(opts.FilePath)
-	if err != nil {
-		return Result{}, fmt.Errorf("read file: %w", err)
+	data := opts.Data
+	if data == nil && opts.FilePath != "" {
+		data, err = os.ReadFile(opts.FilePath)
+		if err != nil {
+			return Result{}, fmt.Errorf("read file: %w", err)
+		}
 	}
 	if len(data) > maxFileBytes {
 		return Result{}, fmt.Errorf("file is larger than %d bytes", maxFileBytes)
 	}
+
 	sourceName := opts.FilePath
+	if sourceName == "" {
+		sourceName = opts.FileName
+	}
+	if sourceName == "" {
+		sourceName = "upload.csv"
+	}
 
 	sum := sha256.Sum256(data)
 	sha := hex.EncodeToString(sum[:])
@@ -223,6 +233,21 @@ func Run(ctx context.Context, st *db.Store, cfg config.Config, opts Options) (Re
 		SHA256:     sha,
 		StoredPath: storedRel,
 	}, nil
+}
+
+func resolveAccount(ctx context.Context, st *db.Store, opts Options) (domain.Account, error) {
+	if opts.AccountID > 0 {
+		account, err := st.GetAccount(ctx, opts.AccountID)
+		if errors.Is(err, domain.ErrNotFound) {
+			return domain.Account{}, domain.Invalid("account", "account does not exist")
+		}
+		return account, err
+	}
+	account, err := st.GetAccountByName(ctx, opts.AccountName)
+	if errors.Is(err, domain.ErrNotFound) {
+		return domain.Account{}, domain.Invalid("account", "account does not exist")
+	}
+	return account, err
 }
 
 func validatePeriod(start, end *string) error {

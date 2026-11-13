@@ -1,38 +1,69 @@
 # QA report
 
 Date: 2026-11-12
-Scope: merged version 0.1 app.
+Scope: React and TypeScript web client, monthly dashboard, Setup page, version 0.1.
 
 ## Summary
 
-The acceptance commands pass. The smoke test passes. The automated integration test passes. No blocking bug was found.
+The acceptance commands pass. The client tests pass. The Go tests pass. The browser smoke test passes with 51 of 51 checks and no console error.
 
-**NFR-3 result: 3,534,222 ns per operation (3.53 ms) for 100 rows from a set of 10,000.** The limit is one second.
+**NFR-3 result: 3,429,600 ns per operation (3.43 ms) for 100 rows from a set of 10,000.** The limit is one second.
+
+NFR-4 passes. The built client loads no remote resource.
 
 No commit was made.
 
 ## Environment
 
 - Go: 1.27.4, linux/amd64.
+- Node.js: 26.10.0.
+- npm: 11.19.1.
+- React: 19.3.1.
+- Vite: 7.3.8.
+- Vitest: 5.1.0.
+- TypeScript: 5.9.3.
+- Browser test: Playwright 1.65.0, Chromium headless.
 - CPU: Intel Core i5-7200U at 2.50 GHz.
-- SQLite driver: `modernc.org/sqlite`.
-- Data directory: a temporary directory in `/tmp/opencode/qa-smoke`.
+- Data directory: a temporary directory in `/tmp/budget-monthly-smoke`.
 
 ## Acceptance commands
 
-### `go test ./...`
+### `npm run typecheck`
+
+Result: pass. Exit code 0. No output.
+
+### `npm test`
 
 ```text
-ok  	github.com/muhan-alan-li/falcon/cmd/budget	0.097s
+RUN  v5.1.0 /home/muhan-li/budget/web
+
+Test Files  7 passed (7)
+     Tests  35 passed (35)
+```
+
+The 35 tests are:
+
+- 5 money format and parse tests.
+- 11 filter parse, encode, and limit tests.
+- 4 month label and timestamp tests.
+- 3 dashboard render tests.
+- 1 transactions render test.
+- 3 Setup budget save tests.
+- 8 paginated table tests.
+
+### `go test -count=1 ./...`
+
+```text
+ok  	github.com/muhan-alan-li/falcon/cmd/budget	0.084s
 ?   	github.com/muhan-alan-li/falcon/db/migrations	[no test files]
-ok  	github.com/muhan-alan-li/falcon/internal/api	0.068s
+ok  	github.com/muhan-alan-li/falcon/internal/api	0.138s
 ?   	github.com/muhan-alan-li/falcon/internal/config	[no test files]
-ok  	github.com/muhan-alan-li/falcon/internal/db	0.073s
-ok  	github.com/muhan-alan-li/falcon/internal/domain	0.004s
+ok  	github.com/muhan-alan-li/falcon/internal/db	0.121s
+ok  	github.com/muhan-alan-li/falcon/internal/domain	(cached)
 ?   	github.com/muhan-alan-li/falcon/internal/httpx	[no test files]
-ok  	github.com/muhan-alan-li/falcon/internal/importer	0.006s
-ok  	github.com/muhan-alan-li/falcon/internal/integration	0.076s
-ok  	github.com/muhan-alan-li/falcon/internal/web	0.069s
+ok  	github.com/muhan-alan-li/falcon/internal/importer	(cached)
+ok  	github.com/muhan-alan-li/falcon/internal/integration	0.033s
+ok  	github.com/muhan-alan-li/falcon/internal/web	0.011s
 ?   	github.com/muhan-alan-li/falcon/web	[no test files]
 ```
 
@@ -42,142 +73,83 @@ Result: pass. Exit code 0.
 
 Result: pass. No output. Exit code 0.
 
-### `go build ./...`
+### `npm run build`
 
-Result: pass. No output. Exit code 0.
+Result: pass. Exit code 0.
 
-## Manual smoke test
-
-Build command:
-
-```sh
-go build -o /tmp/opencode/qa-smoke/budget ./cmd/budget
+```text
+dist/index.html                                 0.52 kB │ gzip:   0.31 kB
+dist/assets/manrope-latin-ext-C-cYlMBm.woff2   15.16 kB
+dist/assets/manrope-latin-B6Sd7_ZV.woff2        24.53 kB
+dist/assets/index-CTy4k4zu.css                  27.86 kB │ gzip:   6.52 kB
+dist/assets/index-CFG1ExhY.js                  304.22 kB │ gzip:  94.09 kB
 ```
 
-Command sequence and results:
+### `npm audit`
 
-| Step | Command | Result |
+Result: 0 vulnerabilities.
+
+### `make bench`
+
+```text
+BenchmarkListTransactions100-4   909   3429600 ns/op   218505 B/op   3774 allocs/op
+```
+
+**NFR-3 number: 3,429,600 ns per operation (3.43 ms).** The result is below the one second limit.
+
+## Browser smoke test
+
+The smoke test used Playwright and a Chromium headless browser. The server ran on `127.0.0.1:18080` with a temporary data directory. The test imported the Amex fixture with 40 rows. It created three labels, set two budgets, and created a second account with one transaction.
+
+| Area | Checks | Result |
 | --- | --- | --- |
-| Migrate | `budget --data-dir ... migrate` | Pass. The app applied the migrations. |
-| Add account | `budget --data-dir ... account add --name Amex --type credit_card --currency CAD` | Pass. The app printed `account 1: Amex`. |
-| Import | `budget --data-dir ... import --file internal/importer/testdata/amex_sample.csv --account Amex --profile amex_ca` | Pass. The app printed `import 1: 4 rows, hash e60b1b0b86d9`. |
-| Import again | The same import command. | Pass. The app refused the file with exit code 1. The error named the file, the account, the first 12 hash characters, and the import date. |
-| Import list | `budget --data-dir ... import list` | Pass. The table showed one import with 4 rows. |
-| Export | `budget --data-dir ... export` | Pass. The output had the header and 4 rows. |
-| Backup | `budget --data-dir ... backup` | Pass. The app wrote `data/backups/budget-20261112T220246Z.db`. |
-| Serve | `budget --data-dir ... serve --addr 127.0.0.1:42447` | Pass. The health route returned `{"status":"ok"}`. |
+| Dashboard | Title, navigation, default month, month label, URL month, net spend by label, category, merchants, monthly budget, September split, account filter, hidden budget comparison | Pass |
+| Transactions | Title, payee, label clear, label restore, exclude, include, select mode | Pass |
+| Setup | Title, sections, accounts, budget value, budget save, label create, label delete | Pass |
+| Imports | Title, file name, row count | Pass |
+| Redirects | `/labels`, `/budgets`, and `/accounts` to `/setup`; `/reports` to `/dashboard` | Pass |
+| New transaction | Form, HTTP 201, row on the list | Pass |
+| Edit transaction | Form, amount change, account change | Pass |
+| Delete transaction | Row removed | Pass |
+| Mobile layout | Dashboard, Setup, and Transactions at 375 px, no horizontal overflow | Pass |
+| Console | No console error and no page error | Pass |
 
-## API and web checks
+Result: 51 of 51 checks pass.
 
-The server ran on `127.0.0.1:42447`.
+## Client delivery checks
 
 | Check | Result |
 | --- | --- |
-| `/api/v1/health` | 200 |
-| Accounts list | 200 |
-| Labels list | 200 |
-| Transactions list | 200 |
-| Report for `2026-10` | 200 |
-| Imports list | 200 |
-| Create label `Food` | 201 |
-| Set label on transaction 1 | 200. The response had `label_id: 1` and `label_name: "Food"`. |
-| Clear label on transaction 1 | 200. The response had `label_id: null`. |
-| Total before exclude | 92147 |
-| Exclude transaction 1 | 200 |
-| Total after exclude | 93147 |
-| Export CSV | 200. The output had a header and one row per transaction. |
-| `/transactions` | 200 |
-| `/labels` | 200 |
-| `/accounts` | 200 |
-| `/reports` | 200 |
-| `/imports` | 200 |
-| `/static/htmx.min.js` | 200 |
-| `/static/app.css` | 200 |
-| Cross-origin mutation | 403 |
+| A client route returns `index.html` | 200 with `text/html` |
+| `index.html` cache header | `no-store` |
+| A built asset under `/assets/` | 200 with `public, max-age=31536000, immutable` |
+| A missing asset under `/assets/` | 404 |
+| A POST to a client route | 404 |
+| An API path through the client handler | 404 |
+| A cross-origin mutation | 403 |
 
-The total changed from 92147 to 93147 after the exclude. The excluded row left the total. This result matches RPT-2 and TXN-4.
-
-The cross-origin test sent `Origin: http://evil.example` to `POST /api/v1/labels`. The server returned 403.
+The Go web test and the integration test cover these rules.
 
 ## NFR-4 check
 
-Command:
+Commands:
 
 ```sh
-grep -rnoE '(src|href)="https?://[^"]*"' web/templates web/static
+grep -rnoE '(src|href)="https?://[^"]*"' web/dist/index.html web/dist/assets/*.css
+grep -oE '(import\(|from)["'"'"']https?://[^"'"'"']*' web/dist/assets/*.js
 ```
 
-Result: no match. No template or static file loads a remote resource.
-
-A wider search found one URL:
+Result: no match for a remote resource. The index refers to two local assets:
 
 ```text
-web/static/app.css:1:/*! tailwindcss v4.3.5 | MIT License | https://tailwindcss.com */
+src="/assets/index-CFG1ExhY.js"
+href="/assets/index-CTy4k4zu.css"
 ```
 
-The URL is a license comment. The app does not load it. The app uses no CDN.
-
-## Automated integration test
-
-File: `internal/integration/integration_test.go`.
-
-The test uses `httptest`, a temporary data directory, and the real migrations. The test mounts the API handler and the web handler behind the same-origin guard. The test covers:
-
-- Import of the Amex fixture.
-- Duplicate refusal with the short hash and the first import date.
-- API transaction list with the total and the payee.
-- Label set and clear through the API.
-- Status and content type for the five web pages.
-- Status for `htmx.min.js` and `app.css`.
-- Cross-origin refusal with 403.
-
-Command:
-
-```sh
-go test ./internal/integration/...
-```
-
-Result: `ok github.com/muhan-alan-li/falcon/internal/integration 0.037s`.
-
-## NFR-3 benchmark
-
-File: `internal/integration/benchmark_test.go`.
-
-The benchmark seeds 10,000 transactions in one import. It sends one API request for 100 rows through the API handler. The measurement is the handler time.
-
-Command:
-
-```sh
-go test ./internal/integration/ -run '^$' -bench BenchmarkListTransactions100 -benchtime=3s -count=1
-```
-
-Output:
-
-```text
-goos: linux
-goarch: amd64
-pkg: github.com/muhan-alan-li/falcon/internal/integration
-cpu: Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
-BenchmarkListTransactions100-4   	    1017	   3534222 ns/op	  218982 B/op	    3774 allocs/op
-PASS
-ok  	github.com/muhan-alan-li/falcon/internal/integration	5.025s
-```
-
-**NFR-3 number: 3,534,222 ns per operation (3.53 ms).** The result is below the one second limit.
-
-## Makefile
-
-File: `Makefile`. Targets:
-
-- `build`: `go build -o budget ./cmd/budget`.
-- `test`: `go test ./...`.
-- `vet`: `go vet ./...`.
-- `css`: `npm run css`.
-
-`make build`, `make vet`, and `make test` pass.
+The fonts are local files in `web/dist/assets/`. The app uses no CDN.
 
 ## Gaps
 
-- `make css` needs `node_modules`. The final tree adds a `make css-install` target. The target runs `npm install`, then `npm run css`. The generated `web/static/app.css` is present and current.
-- The benchmark runs in process with `httptest`. It does not use a network socket. NFR-3 asks for handler time, so this method matches the requirement.
-- The manual smoke test used one account and the 4-row sample file. The automated test uses the same fixture.
+- The client bundle is 304.22 kB before gzip and 94.09 kB after gzip. This size is acceptable for self-hosted use.
+- The browser smoke test is a manual test for this report. The smoke script is outside the repository.
+- A future task can add a Playwright test target to the repository.

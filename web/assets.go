@@ -1,9 +1,9 @@
-// Package webassets embeds the HTML templates and static files in the binary.
+// Package webassets embeds the built React client in the binary.
 package webassets
 
 import "embed"
 
-// FS holds the templates and static files.
+// FS holds the production client in dist.
 //
-//go:embed templates static
+//go:embed all:dist
 var FS embed.FS

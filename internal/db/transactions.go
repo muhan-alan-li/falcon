@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"strings"
-	"time"
 
 	"github.com/muhan-alan-li/falcon/internal/domain"
 )
@@ -122,6 +121,14 @@ func (s *Store) UpdateTransaction(ctx context.Context, id int64, p domain.Transa
 	}
 	sets := []string{}
 	args := []any{}
+	if p.AccountID != nil {
+		account, err := s.GetAccount(ctx, *p.AccountID)
+		if err != nil {
+			return domain.Transaction{}, domain.Invalid("account_id", "account does not exist")
+		}
+		sets = append(sets, "account_id = ?", "currency = ?")
+		args = append(args, account.ID, account.Currency)
+	}
 	if p.PostedOn != nil {
 		if err := domain.ValidateDate(*p.PostedOn, "posted_on"); err != nil {
 			return domain.Transaction{}, err
@@ -319,48 +326,6 @@ func orderBy(sort string) string {
 	default:
 		return "t.posted_on DESC, t.id DESC"
 	}
-}
-
-func (s *Store) SpendByLabel(ctx context.Context, month string, accountID *int64) (domain.SpendReport, error) {
-	if err := domain.ValidateMonth(month); err != nil {
-		return domain.SpendReport{}, err
-	}
-	start, _ := time.Parse(domain.MonthLayout, month)
-	end := start.AddDate(0, 1, 0)
-	query := `
-		SELECT t.label_id, COALESCE(l.name, 'Unlabeled'),
-			COALESCE(SUM(-t.amount_minor), 0), COUNT(*)
-		FROM transactions t
-		LEFT JOIN labels l ON l.id = t.label_id
-		WHERE t.deleted_at IS NULL AND t.excluded = 0
-			AND t.posted_on >= ? AND t.posted_on < ?`
-	args := []any{start.Format(domain.DateLayout), end.Format(domain.DateLayout)}
-	if accountID != nil {
-		query += ` AND t.account_id = ?`
-		args = append(args, *accountID)
-	}
-	query += ` GROUP BY t.label_id ORDER BY SUM(-t.amount_minor) DESC, 2 ASC`
-	rows, err := s.DB.QueryContext(ctx, query, args...)
-	if err != nil {
-		return domain.SpendReport{}, mapErr(err)
-	}
-	defer rows.Close()
-	report := domain.SpendReport{Month: month, Rows: []domain.SpendRow{}}
-	for rows.Next() {
-		var (
-			labelID sql.NullInt64
-			row     domain.SpendRow
-		)
-		if err := rows.Scan(&labelID, &row.LabelName, &row.SpendMinor, &row.TransactionCount); err != nil {
-			return domain.SpendReport{}, mapErr(err)
-		}
-		if labelID.Valid {
-			row.LabelID = &labelID.Int64
-		}
-		report.TotalSpendMinor += row.SpendMinor
-		report.Rows = append(report.Rows, row)
-	}
-	return report, mapErr(rows.Err())
 }
 
 func nullInt(p *int64) any {

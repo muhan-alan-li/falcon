@@ -37,6 +37,7 @@ func BenchmarkListTransactions100(b *testing.B) {
 		Name:     "Amex",
 		Type:     domain.AccountCreditCard,
 		Currency: "CAD",
+		Format:   domain.FormatAmexCA,
 	})
 	if err != nil {
 		b.Fatal(err)

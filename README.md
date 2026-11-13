@@ -7,7 +7,7 @@ A personal budgeting app for one user. The app imports bank CSV files, stores tr
 | Part | Role |
 | --- | --- |
 | Server | Owns the SQLite database, applies rules, and serves the JSON API and web client. |
-| Web client | Runs in a browser. Reads and writes through the server. |
+| Web client | React and TypeScript application. Reads and writes through the JSON API. |
 | Import command | Reads one CSV file, checks its hash, and writes one statement. |
 
 The server owns the data. A client never opens the SQLite file.
@@ -26,7 +26,9 @@ The server owns the data. A client never opens the SQLite file.
 cmd/budget/          Command-line entry point
 internal/            Server code
 db/migrations/       SQL migrations
-web/                 Templates, styles, and static files
+web/src/             React and TypeScript sources
+web/dist/            Built client (committed)
+web/assets.go        Embed of the built client
 deploy/              systemd user unit
 scripts/             Service start helper
 docs/                API contract and review notes
@@ -34,21 +36,41 @@ docs/                API contract and review notes
 
 ## Build
 
+The Go build needs Go 1.24 or later. The client build needs Node.js 22 or later.
+
 ```sh
-make build
-# or
-go build -o budget ./cmd/budget
+npm ci          # First time only. Installs the client build tools.
+make build      # Builds the client, then the Go binary.
 ```
+
+`go build -o budget ./cmd/budget` also works. The repository commits `web/dist`, so the Go build does not need Node.
 
 ## Test
 
 ```sh
-make test
-make vet
+npm run typecheck
+npm test
+go test ./...
+go vet ./...
 make bench
 ```
 
+`make test` runs the client tests and the Go tests.
+
 The full test suite and the performance result are in `docs/qa-report.md`.
+
+## Development
+
+Run the Go server and the Vite development server in two terminals:
+
+```sh
+make dev-api
+npm run dev
+```
+
+Open `http://127.0.0.1:5173`. Vite proxies `/api` to `http://127.0.0.1:8080`.
+
+The Go server serves the committed build at `http://127.0.0.1:8080`. Run `make build` after a client change.
 
 ## Use
 
@@ -57,16 +79,19 @@ On this machine, use the Makefile:
 ```sh
 make account          # First time only. Creates the default Amex account.
 make import FILE=activity.csv ACCOUNT=Amex
-make install-service  # Build, install, enable, and start the user service.
+make deploy           # Build, install, enable, and restart the hosted client.
 make status
 make stop
 ```
 
 The service starts at boot. It listens on `127.0.0.1:8080` and on the Tailscale address on the same port. `make status` prints both addresses.
 
-Open `/dashboard` for the latest completed statement period. Use `/budgets` to set a monthly amount for each label.
+Open `/dashboard` for the latest month with included transactions.
+Use `/setup` to manage accounts, labels, and monthly budgets.
+The dashboard shows one calendar month, cash flow, net spend by label, budget status, and top merchants.
+The dashboard can filter by account.
 
-To run in the foreground, use `make run`. Stop the service first.
+To run in the foreground, use `make serve`. Stop the service first.
 
 ## Tailnet access
 
@@ -91,11 +116,7 @@ tailscale serve status
 
 Open `https://<host>.<tailnet>.ts.net:8444`. Do not use port 443 for Budget on this machine.
 
-Run `make help` to list all targets. Override `DATA_DIR` and `ADDR` when necessary:
-
-```sh
-make install-service DATA_DIR=./data ADDR=127.0.0.1:8090
-```
+Run `make help` to list all targets. Use `make serve ADDR=127.0.0.1:8090` for a custom foreground address. The hosted service uses port 8080.
 
 Without Make, use the binary:
 
@@ -108,6 +129,6 @@ Without Make, use the binary:
 
 ## Status
 
-Version 0.1 is complete. It imports Amex Canada CSV files, stores transactions, supports labels and review, and serves the web client.
+Version 0.1 is complete. It imports Amex Canada CSV files, stores transactions, supports labels and review, and serves the React web client.
 
-The dashboard shows the latest completed statement period in one framed panel. It includes cash flow, expenses by label, budget status, and top merchants. See `requirements.md` for the scope.
+The dashboard shows one calendar month in one framed panel. It includes cash flow, net spend by label, budget status, and top merchants. See `requirements.md` for the scope.

@@ -1,6 +1,6 @@
 # Architecture
 
-Status: accepted v0.2. Scope: version 0.1. The API contract is in `docs/api.md`.
+Status: accepted v0.3. Scope: version 0.1. The API contract is in `docs/api.md`.
 
 ## Context
 
@@ -20,10 +20,35 @@ The deployment is one Go binary and one data directory. There is one server proc
 
 - The router is `chi`.
 - `/api/v1` is the JSON contract for all clients.
-- The HTML and HTMX routes are private to the web client. They are not a contract.
+- The React client uses `/api/v1` for all data. Client routes are private to the web client. They are not a contract.
+- The server sends `index.html` for a client route. It sends HTTP 404 for a missing asset under `/assets/`.
 - The app has no authentication. Access control comes from the bind address and the tailnet.
 - A mutation with an `Origin` header must have a same-origin host. A mismatch returns HTTP 403. A request with no `Origin` is allowed for command-line clients.
 - For a tailnet, the service binds the Tailscale address and localhost. Optional HTTPS uses Tailscale Serve on a free port in front of the localhost bind.
+
+## Web client
+
+- The client uses React 19 and TypeScript. Vite builds the client.
+- The client is a single-page application. React Router maps the URL to a page.
+- Pages: dashboard, transactions, transaction form, setup, and imports.
+- The client reads and writes through a typed API client in `web/src/api/`. The client holds no database access.
+- The server owns validation, totals, and business rules. The client formats money and dates for display.
+- The transaction filters, paging offset, selection mode, dashboard month, and dashboard account live in the URL query. A reload keeps the view.
+- The transactions page uses best-fit paging by default. It measures the viewport and keeps between 5 and 50 rows. The user can select 5, 10, or 20 rows.
+- The client shows a notice for a failed request. A form keeps the user input after an error.
+- The client asks for confirmation before it deletes a transaction, a selection, or a label.
+- The client sends `POST`, `PATCH`, `PUT`, and `DELETE` requests to the API. The server has no HTML form routes.
+- Tailwind CSS 4 defines the visual design. The client imports one CSS file. The build writes hashed assets to `web/dist/assets/`.
+- The app uses no CDN. The fonts are local files in `web/src/assets/fonts/`.
+
+## Build and assets
+
+- `npm run build` runs the TypeScript check and writes `web/dist`.
+- `make build` runs `npm run build`, then `go build`.
+- The repository commits `web/dist` because `//go:embed` includes it. A Go build and `go test` do not need Node.
+- The server serves `/assets/*` with `Cache-Control: public, max-age=31536000, immutable`.
+- The server serves `index.html` with `Cache-Control: no-store`.
+- Vite writes one JavaScript file and one CSS file. A content hash is part of each file name.
 
 ## Data directory
 
@@ -70,18 +95,13 @@ Money is `int64` minor units. Dates are `YYYY-MM-DD` text. Timestamps are RFC 33
 - A duplicate hash stops the import with the file, account, short hash, and first import date.
 - The period is optional. The database stores NULL when the user omits it.
 - Row dedupe is not present. A later automatic download version adds it.
-- A completed statement period ends before today. The dashboard uses these periods for its selector.
-- Budgets are monthly amounts per label. The dashboard multiplies the amount by the calendar months in the selected period.
+- The dashboard uses the calendar month. A transaction belongs to a month by `posted_on`.
+- A statement period that spans two months is split by the posted date of each transaction.
+- The Imports page keeps the statement period as import history.
+- A monthly budget applies to the selected month.
+- The dashboard can filter by account.
+- The budget comparison is hidden when one account is selected.
 - Dashboard totals do not convert currency. The user must keep one currency across the accounts that feed one dashboard.
-
-## Web client
-
-- Pages use Go `html/template` and HTMX. Tailwind CSS defines the visual design.
-- CSS is generated from the templates and committed. The binary embeds templates and static files. The app uses no CDN.
-- Pages: dashboard, transactions, labels, budgets, accounts, monthly report, and imports.
-- The dashboard defaults to the latest completed statement period. It shows cash flow, expenses by label, budget status, and top merchants in one framed panel.
-- Transactions support filters, paging, totals, label changes, exclude, create, edit, and delete.
-- HTMX requests return partials for row and table updates.
 
 ## Repository layout
 
@@ -92,9 +112,12 @@ internal/db/         SQLite access, migrations, and queries
 internal/domain/     Models and business rules
 internal/importer/   CSV profiles and import logic
 internal/api/        JSON API
-internal/web/        HTML and HTMX handlers
+internal/web/        Client delivery and static file handler
 db/migrations/       SQL migrations
-web/                 Templates, styles, generated CSS, and HTMX
+web/assets.go        Embed of the built client
+web/src/             React and TypeScript sources
+web/src/index.css    Tailwind entry and design tokens
+web/dist/            Built client (committed)
 deploy/              systemd user unit
 scripts/             Service start helper
 docs/                API contract, review, QA report, and task notes
@@ -104,12 +127,30 @@ docs/                API contract, review, QA report, and task notes
 
 - `github.com/go-chi/chi` for routing.
 - `modernc.org/sqlite` for the pure Go SQLite driver.
+- React and React DOM for the client.
+- React Router for client routes.
+- TypeScript and Vite for the client build.
+- Tailwind CSS 4 for styles.
+- Vitest and Testing Library for client tests.
+
+The app calls no network service at run time. It loads no asset from a CDN.
 
 ## Testing
 
-Unit tests cover the domain and the Amex parser. Database tests use a temporary SQLite file and the real migrations. API and web tests use `httptest`. An integration test covers import, duplicate refusal, labels, and the web pages. A benchmark measures 100 rows from 10,000.
+Unit tests cover the domain and the Amex parser. Database tests use a temporary SQLite file and the real migrations. API and web tests use `httptest`.
 
-Run `go test ./...` and `go vet ./...` before a merge. The current results are in `docs/qa-report.md`.
+The web tests cover these rules:
+
+- A client route returns `index.html`.
+- A missing asset returns HTTP 404.
+- An API path does not pass through the client handler.
+- The client assets have a long cache and a content hash.
+
+The integration test covers import, duplicate refusal, labels, the JSON API, and client delivery. A benchmark measures 100 rows from 10,000.
+
+The client tests use Vitest and Testing Library. They cover money parsing, filter encoding, period labels, the dashboard render, and the transactions render.
+
+Run `npm run typecheck`, `npm test`, `go test ./...`, and `go vet ./...` before a merge. Run `make bench` for the performance result. The current results are in `docs/qa-report.md`.
 
 ## Future
 

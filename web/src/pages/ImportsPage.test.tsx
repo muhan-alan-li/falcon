@@ -1,0 +1,188 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { ImportsPage } from "./ImportsPage";
+
+function json(body: unknown, status = 200): Promise<Response> {
+  return Promise.resolve(
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    }),
+  );
+}
+
+const account = {
+  id: 1,
+  name: "Amex",
+  type: "credit_card",
+  currency: "CAD",
+  format: "amex_ca",
+  created_at: "2026-11-12T20:00:00Z",
+};
+
+const importRecord = {
+  id: 1,
+  account_id: 1,
+  file_name: "activity.csv",
+  stored_path: "imports/abc-activity.csv",
+  sha256: "abc123",
+  format: "amex_ca",
+  period_start: "2026-10-01",
+  period_end: "2026-10-31",
+  row_count: 40,
+  imported_at: "2026-11-12T20:00:00Z",
+};
+
+function mockApi(post: () => Promise<Response>) {
+  const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith("/api/v1/imports") && init?.method === "POST") {
+      return post();
+    }
+    if (url.endsWith("/api/v1/imports")) {
+      return json({ imports: [importRecord] });
+    }
+    if (url.endsWith("/api/v1/accounts")) {
+      return json({ accounts: [account] });
+    }
+    return json({ error: { code: "not_found", message: "not found" } }, 404);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+function LocationProbe() {
+  const location = useLocation();
+  return <div>{location.pathname + location.search}</div>;
+}
+
+function renderImports() {
+  return render(
+    <MemoryRouter initialEntries={["/imports"]}>
+      <Routes>
+        <Route path="/imports" element={<ImportsPage />} />
+        <Route path="/transactions" element={<LocationProbe />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+function selectFile(name = "activity.csv") {
+  const file = new File(["date,amount\n"], name, { type: "text/csv" });
+  fireEvent.change(screen.getByLabelText("Statement file"), {
+    target: { files: [file] },
+  });
+  return file;
+}
+
+function fillForm() {
+  selectFile();
+  fireEvent.change(screen.getByLabelText("Account"), {
+    target: { value: "1" },
+  });
+  fireEvent.change(screen.getByLabelText("Start date"), {
+    target: { value: "2026-10-01" },
+  });
+  fireEvent.change(screen.getByLabelText("End date"), {
+    target: { value: "2026-10-31" },
+  });
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("ImportsPage", () => {
+  it("accepts a dropped file and shows its name", async () => {
+    mockApi(() => json({ import: importRecord, row_count: 40 }, 201));
+    renderImports();
+
+    const hint = await screen.findByText(/Drop a CSV file here/);
+    const dropzone = hint.closest("label");
+    expect(dropzone).not.toBeNull();
+
+    const file = new File(["date,amount\n"], "activity.csv", {
+      type: "text/csv",
+    });
+    fireEvent.drop(dropzone as HTMLElement, {
+      dataTransfer: { files: [file] },
+    });
+
+    expect(
+      await screen.findByText(/activity\.csv/, { selector: ".dropzone-file" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a validation message and sends no upload request when the form is empty", async () => {
+    const fetchMock = mockApi(() => json({ import: importRecord, row_count: 40 }, 201));
+    renderImports();
+
+    await screen.findByLabelText("Account");
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+
+    expect(await screen.findByText("Select a CSV file.")).toBeInTheDocument();
+    const posts = fetchMock.mock.calls.filter(
+      ([, init]) => init?.method === "POST",
+    );
+    expect(posts).toHaveLength(0);
+  });
+
+  it("uploads the statement and navigates to the transactions page", async () => {
+    const fetchMock = mockApi(() =>
+      json({ import: importRecord, row_count: 40 }, 201),
+    );
+    renderImports();
+
+    await screen.findByLabelText("Account");
+    fillForm();
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+
+    expect(
+      await screen.findByText(
+        "/transactions?account_id=1&from=2026-10-01&to=2026-10-31",
+      ),
+    ).toBeInTheDocument();
+
+    const postCall = fetchMock.mock.calls.find(
+      ([, init]) => init?.method === "POST",
+    );
+    expect(postCall).toBeDefined();
+    if (!postCall) {
+      throw new Error("The upload request is missing.");
+    }
+    const init = postCall[1];
+    const body = init?.body as FormData;
+    expect(body).toBeInstanceOf(FormData);
+    expect(body.get("account_id")).toBe("1");
+    expect(body.get("period_start")).toBe("2026-10-01");
+    expect(body.get("period_end")).toBe("2026-10-31");
+    expect((body.get("file") as File).name).toBe("activity.csv");
+    expect((init?.headers as Headers).has("Content-Type")).toBe(false);
+  });
+
+  it("shows the duplicate hash error and keeps the form values", async () => {
+    const message =
+      "activity.csv was imported for Amex on 2026-10-01 (abc123456789).";
+    mockApi(() =>
+      json(
+        { error: { code: "duplicate_hash", message } },
+        409,
+      ),
+    );
+    renderImports();
+
+    await screen.findByLabelText("Account");
+    fillForm();
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(
+      screen.getByText(/activity\.csv/, { selector: ".dropzone-file" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Account")).toHaveValue("1");
+    expect(screen.getByLabelText("Start date")).toHaveValue("2026-10-01");
+    expect(screen.getByLabelText("End date")).toHaveValue("2026-10-31");
+  });
+});

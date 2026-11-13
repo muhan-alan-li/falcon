@@ -1,0 +1,153 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { DashboardPage } from "./DashboardPage";
+
+function json(body: unknown): Promise<Response> {
+  return Promise.resolve(
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    }),
+  );
+}
+
+const accounts = [
+  { id: 1, name: "Amex", type: "credit_card", currency: "CAD", created_at: "2026-01-01T00:00:00Z" },
+  { id: 2, name: "Checking", type: "chequing", currency: "CAD", created_at: "2026-01-01T00:00:00Z" },
+];
+
+const dashboard = {
+  month: "2026-10",
+  days: 31,
+  money_in: 98501,
+  money_out: 119993,
+  net: -21492,
+  transaction_count: 40,
+  expense_count: 39,
+  average_daily: 3870,
+  largest_expense: 11088,
+  categories: [
+    {
+      label_id: 1,
+      label_name: "Groceries",
+      spend_minor: 34425,
+      transaction_count: 14,
+      monthly_budget_minor: 30000,
+      remaining_minor: -4425,
+      over_budget: true,
+      over_budget_by_minor: 4425,
+      share_pct: 29,
+    },
+  ],
+  merchants: [
+    { payee: "Corner Store", spend_minor: 11088, transaction_count: 2 },
+  ],
+  recent: [],
+  total_budget_minor: 60000,
+  budget_count: 3,
+  budgeted_spend_minor: 76090,
+  unbudgeted_spend_minor: 43903,
+  budget_pct: 100,
+  over_budget_count: 2,
+  over_budget_minor: 17795,
+};
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function renderDashboard(path: string) {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/dashboard" element={<DashboardPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+describe("DashboardPage", () => {
+  it("uses the default month from the API response", async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/accounts")) {
+        return json({ accounts });
+      }
+      if (url.includes("/api/v1/dashboard")) {
+        return json(dashboard);
+      }
+      return json({ error: { code: "not_found", message: "not found" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderDashboard("/dashboard");
+
+    expect(await screen.findByText("Overview")).toBeInTheDocument();
+    expect(await screen.findByText("October 2026")).toBeInTheDocument();
+    expect(screen.getByText("985.01")).toBeInTheDocument();
+    expect(screen.getByText("Groceries")).toBeInTheDocument();
+    expect(screen.getByText("Corner Store")).toBeInTheDocument();
+    expect(screen.getByText("Budget status")).toBeInTheDocument();
+  });
+
+  it("hides budget comparison for one account", async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/accounts")) {
+        return json({ accounts });
+      }
+      if (url.includes("/api/v1/dashboard")) {
+        return json(dashboard);
+      }
+      return json({ error: { code: "not_found", message: "not found" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderDashboard("/dashboard?month=2026-10&account_id=1");
+
+    expect(await screen.findByText("October 2026")).toBeInTheDocument();
+
+    const dashboardCalls = fetchMock.mock.calls
+      .map((call) => String(call[0]))
+      .filter((url) => url.includes("/api/v1/dashboard"));
+    expect(dashboardCalls.some((url) => url.includes("account_id=1"))).toBe(true);
+
+    expect(
+      screen.getByText(
+        "Budget status uses all accounts. Select all accounts to compare budgets.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Over by 44\.25/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/300\.00/)).not.toBeInTheDocument();
+  });
+
+  it("requests a new month when the month changes", async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/accounts")) {
+        return json({ accounts });
+      }
+      if (url.includes("/api/v1/dashboard")) {
+        return json(dashboard);
+      }
+      return json({ error: { code: "not_found", message: "not found" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderDashboard("/dashboard?month=2026-10");
+
+    const monthInput = await screen.findByDisplayValue("2026-10");
+    fireEvent.change(monthInput, { target: { value: "2026-09" } });
+
+    await waitFor(() => {
+      const dashboardCalls = fetchMock.mock.calls
+        .map((call) => String(call[0]))
+        .filter((url) => url.includes("/api/v1/dashboard"));
+      expect(dashboardCalls.some((url) => url.includes("month=2026-09"))).toBe(
+        true,
+      );
+    });
+  });
+});

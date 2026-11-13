@@ -1,0 +1,386 @@
+@media (max-width: 900px) {
+  .col-account {
+    display: none;
+  }
+
+  .inline-form .field {
+    flex-basis: 150px;
+  }
+
+  .period-form .field {
+    flex-basis: 200px;
+  }
+}
+
+@media (max-width: 720px) {
+  .col-source {
+    display: none;
+  }
+
+  .filter-grid .field,
+  .filter-grid .check-field {
+    flex: 1 1 100%;
+  }
+
+  .inline-form .field {
+    flex: 1 1 100%;
+  }
+
+  .inline-form .btn {
+    width: 100%;
+  }
+
+  .site-nav {
+    gap: 8px 16px;
+  }
+
+  .site-nav a {
+    font-size: 10px;
+    letter-spacing: 0.08em;
+  }
+
+  .display {
+    font-size: clamp(2.3rem, 11vw, 3rem);
+  }
+
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .span-2 {
+    grid-column: auto;
+  }
+
+  .header-inner {
+    align-items: flex-start;
+  }
+
+  .site-nav {
+    width: 100%;
+  }
+
+  .site-footer {
+    flex-direction: column;
+  }
+
+  .page-head {
+    align-items: flex-start;
+  }
+
+  .page-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-frame {
+    padding: 16px;
+  }
+
+  .dashboard-frame .stat-grid {
+    gap: 12px 16px;
+  }
+
+  .dashboard-frame .stat {
+    padding: 0;
+    border: 0;
+  }
+
+  .dashboard-frame .stat-value {
+    font-size: 1.3rem;
+  }
+
+  .dashboard-frame .dashboard-main {
+    padding-right: 0;
+    border-right: 0;
+  }
+
+  .dashboard-frame .dashboard-side {
+    padding-left: 0;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+  }
+
+  .dashboard-frame .period-bar {
+    align-items: flex-start;
+  }
+
+  .period-form {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .period-form .field {
+    flex: 1 1 200px;
+  }
+
+  .budget-row {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .pager-size {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .data-table th,
+  .data-table td {
+    padding-inline: 12px;
+  }
+
+  .txn-table thead {
+    display: none;
+  }
+
+  .txn-table,
+  .txn-table tbody,
+  .txn-table tr,
+  .txn-table td {
+    display: block;
+  }
+
+  .txn-table tbody tr {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    gap: 4px 10px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .txn-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .txn-table td {
+    padding: 0;
+    border: 0;
+  }
+
+  .txn-table .cell-check {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: center;
+    width: auto;
+  }
+
+  .txn-table .cell-date {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .txn-table .cell-amount {
+    grid-column: 3;
+    grid-row: 1;
+    font-size: 14px;
+  }
+
+  .txn-table .cell-payee {
+    grid-column: 2;
+    grid-row: 2;
+    min-width: 0;
+  }
+
+  .txn-table .cell-status {
+    grid-column: 3;
+    grid-row: 2;
+    text-align: right;
+  }
+
+  .txn-table .cell-label {
+    grid-column: 2;
+    grid-row: 3;
+  }
+
+  .txn-table .cell-actions {
+    grid-column: 3;
+    grid-row: 3;
+  }
+
+  .txn-table .col-account,
+  .txn-table .col-source {
+    display: none;
+  }
+
+  .txn-table .select-compact {
+    width: 100%;
+    max-width: 160px;
+    min-width: 0;
+  }
+
+  .txn-table td.empty {
+    grid-column: 1 / -1;
+    padding: 24px 8px;
+  }
+
+  .txn-table .cell-actions .row-actions {
+    justify-content: flex-end;
+  }
+
+  .cell-date {
+    font-size: 11px;
+  }
+
+  .select-compact {
+    min-width: 110px;
+  }
+
+  .pager .btn-danger {
+    margin-left: 0;
+  }
+
+  .label-table thead {
+    display: none;
+  }
+
+  .label-table,
+  .label-table tbody,
+  .label-table tr,
+  .label-table td {
+    display: block;
+  }
+
+  .label-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .label-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .label-table td {
+    padding: 0;
+    border: 0;
+  }
+
+  .label-table td:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .label-table td:nth-child(2) {
+    grid-column: 1;
+    align-self: center;
+  }
+
+  .label-table td:nth-child(2)::after {
+    color: var(--muted);
+    content: " transactions";
+    font-size: 11px;
+  }
+
+  .label-table td.cell-actions {
+    grid-column: 2;
+  }
+
+  .label-table td.empty {
+    grid-column: 1 / -1;
+    padding: 24px 8px;
+  }
+
+  .label-table .table-name-form .input {
+    max-width: none;
+  }
+
+  .label-table .row-actions {
+    justify-content: flex-end;
+  }
+
+  .category-meta {
+    flex-direction: column;
+  }
+
+  .stat {
+    padding: 14px;
+  }
+
+  .stat-value {
+    font-size: 1.35rem;
+  }
+
+  .import-table thead {
+    display: none;
+  }
+
+  .import-table,
+  .import-table tbody,
+  .import-table tr,
+  .import-table td {
+    display: block;
+  }
+
+  .import-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 12px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .import-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .import-table td {
+    padding: 0;
+    border: 0;
+  }
+
+  .import-table td:nth-child(1) {
+    grid-column: 1 / -1;
+  }
+
+  .import-table td:nth-child(2) {
+    grid-column: 1;
+  }
+
+  .import-table td:nth-child(3) {
+    grid-column: 2;
+    text-align: right;
+  }
+
+  .import-table td:nth-child(4) {
+    grid-column: 1;
+  }
+
+  .import-table td:nth-child(4)::after {
+    color: var(--muted);
+    content: " rows";
+    font-size: 11px;
+  }
+
+  .import-table td:nth-child(5) {
+    grid-column: 2;
+    text-align: right;
+  }
+
+  .import-table td:nth-child(5)::before {
+    color: var(--muted);
+    content: "Imported ";
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .import-table td.empty {
+    grid-column: 1 / -1;
+    padding: 24px 8px;
+  }
+}

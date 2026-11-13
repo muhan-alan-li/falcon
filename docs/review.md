@@ -2,6 +2,8 @@
 
 Status: closed. Review of draft v0.1. Date: 2026-11-12.
 
+Note: this review is historical. The web client now uses React and TypeScript. See `architecture.md` v0.3.
+
 ## Verdict
 
 The scope is clear and small. The architecture is sound for one user and one server.
@@ -21,7 +23,7 @@ The documents have gaps that block implementation. I fixed the gaps in `requirem
 9. **No plan for 10,000 rows.** NFR-3 needs a method. Added paging, SQL totals, and a benchmark.
 10. **No rule for browser requests.** NFR-1 has no authentication. A hostile web page can send requests to localhost. Added an Origin check for mutations.
 11. **No configuration contract.** Added data directory and address settings.
-12. **No asset delivery rule.** NFR-4 forbids network calls. The app must serve HTMX and Tailwind assets locally. It must not use a CDN.
+12. **No asset delivery rule.** NFR-4 forbids network calls. The app must serve the React client and Tailwind assets locally. It must not use a CDN.
 13. **Export scope is open.** DAT-1 does not say if tombstones are included. Defined the default and a flag.
 14. **Statement period is open.** IMP-1 makes the period optional. Defined NULL for an absent period.
 15. **Duplicate hash scope is open.** Defined one global hash namespace.
@@ -38,9 +40,9 @@ The documents have gaps that block implementation. I fixed the gaps in `requirem
 - The importer copies the raw file before the transaction. It removes the copy if the transaction fails.
 - Labels use `ON DELETE SET NULL`. Account foreign keys use `RESTRICT`.
 - The server binds to `127.0.0.1:8080` by default.
-- The app never calls the network. HTMX and CSS are local files.
+- The app never calls the network. The React client and CSS are local files.
 - Mutations from a browser must have a same-origin `Origin`. The API also accepts requests with no `Origin`, such as CLI clients.
-- The JSON API is the stable contract. The HTML routes are private to the web client.
+- The JSON API is the stable contract. The SPA route handler serves the client.
 - Version 0.1 implements one profile: `amex_ca`. The BMO profile is future work.
 
 ## Open items that do not block v0.1

@@ -9,67 +9,53 @@ import (
 	"github.com/muhan-alan-li/falcon/internal/domain"
 )
 
-// ListCompletedPeriods returns the distinct statement periods that ended
-// before today, newest first.
-func (s *Store) ListCompletedPeriods(ctx context.Context, today string) ([]domain.Period, error) {
-	if today == "" {
-		today = parseNow().Format(domain.DateLayout)
+// LatestDashboardMonth returns the latest month with included transactions.
+// If accountID is not nil, it limits the search to that account.
+// If no row exists, it returns the current month in YYYY-MM.
+func (s *Store) LatestDashboardMonth(ctx context.Context, accountID *int64) (string, error) {
+	query := `
+		SELECT MAX(posted_on)
+		FROM transactions
+		WHERE deleted_at IS NULL AND excluded = 0`
+	args := []any{}
+	if accountID != nil {
+		query += ` AND account_id = ?`
+		args = append(args, *accountID)
 	}
-	rows, err := s.DB.QueryContext(ctx, `
-		SELECT DISTINCT period_start, period_end
-		FROM imports
-		WHERE period_start IS NOT NULL AND period_end IS NOT NULL
-			AND period_end < ?
-		ORDER BY period_end DESC, period_start DESC`, today)
-	if err != nil {
-		return nil, mapErr(err)
+	var posted sql.NullString
+	if err := s.DB.QueryRowContext(ctx, query, args...).Scan(&posted); err != nil {
+		return "", mapErr(err)
 	}
-	defer rows.Close()
-	out := []domain.Period{}
-	for rows.Next() {
-		var p domain.Period
-		if err := rows.Scan(&p.Start, &p.End); err != nil {
-			return nil, mapErr(err)
-		}
-		out = append(out, p)
+	if posted.Valid && posted.String != "" {
+		return posted.String[:7], nil
 	}
-	return out, mapErr(rows.Err())
+	return parseNow().Format(domain.MonthLayout), nil
 }
 
-func (s *Store) LatestCompletedPeriod(ctx context.Context, today string) (*domain.Period, error) {
-	periods, err := s.ListCompletedPeriods(ctx, today)
-	if err != nil {
-		return nil, err
-	}
-	if len(periods) == 0 {
-		return nil, nil
-	}
-	return &periods[0], nil
-}
-
-// Dashboard builds the data for one statement period.
-func (s *Store) Dashboard(ctx context.Context, start, end string) (domain.Dashboard, error) {
-	if err := domain.ValidateDate(start, "period_start"); err != nil {
+// Dashboard builds the data for one calendar month.
+func (s *Store) Dashboard(ctx context.Context, month string, accountID *int64) (domain.Dashboard, error) {
+	if err := domain.ValidateMonth(month); err != nil {
 		return domain.Dashboard{}, err
 	}
-	if err := domain.ValidateDate(end, "period_end"); err != nil {
-		return domain.Dashboard{}, err
-	}
-	if start > end {
-		return domain.Dashboard{}, domain.Invalid("period", "period start is after period end")
-	}
-	startDate, _ := time.Parse(domain.DateLayout, start)
-	endDate, _ := time.Parse(domain.DateLayout, end)
-	months := calendarMonths(startDate, endDate)
-	days := int(endDate.Sub(startDate).Hours()/24) + 1
+	start, _ := time.Parse(domain.MonthLayout, month)
+	end := start.AddDate(0, 1, 0)
+	firstDay := start.Format(domain.DateLayout)
+	nextMonth := end.Format(domain.DateLayout)
+	days := end.AddDate(0, 0, -1).Day()
 
 	d := domain.Dashboard{
-		Period:     &domain.Period{Start: start, End: end},
-		Months:     months,
+		Month:      month,
 		Days:       days,
 		Categories: []domain.CategorySpend{},
 		Merchants:  []domain.MerchantSpend{},
 		Recent:     []domain.Transaction{},
+	}
+
+	accountFilter := ""
+	args := []any{firstDay, nextMonth}
+	if accountID != nil {
+		accountFilter = " AND account_id = ?"
+		args = append(args, *accountID)
 	}
 
 	err := s.DB.QueryRowContext(ctx, `
@@ -82,7 +68,7 @@ func (s *Store) Dashboard(ctx context.Context, start, end string) (domain.Dashbo
 			COALESCE(-MIN(amount_minor), 0)
 		FROM transactions
 		WHERE deleted_at IS NULL AND excluded = 0
-			AND posted_on >= ? AND posted_on <= ?`, start, end).
+			AND posted_on >= ? AND posted_on < ?`+accountFilter, args...).
 		Scan(&d.MoneyIn, &d.MoneyOut, &d.Net, &d.TransactionCount,
 			&d.ExpenseCount, &d.LargestExpense)
 	if err != nil {
@@ -105,10 +91,9 @@ func (s *Store) Dashboard(ctx context.Context, start, end string) (domain.Dashbo
 		FROM transactions t
 		LEFT JOIN labels l ON l.id = t.label_id
 		WHERE t.deleted_at IS NULL AND t.excluded = 0
-			AND t.posted_on >= ? AND t.posted_on <= ?
-			AND t.amount_minor < 0
+			AND t.posted_on >= ? AND t.posted_on < ?`+accountFilter+`
 		GROUP BY t.label_id
-		ORDER BY SUM(-t.amount_minor) DESC, 2 ASC`, start, end)
+		ORDER BY SUM(-t.amount_minor) DESC, 2 ASC`, args...)
 	if err != nil {
 		return domain.Dashboard{}, mapErr(err)
 	}
@@ -169,14 +154,12 @@ func (s *Store) Dashboard(ctx context.Context, start, end string) (domain.Dashbo
 			seen[*row.labelID] = true
 			if b, ok := budgets[*row.labelID]; ok {
 				monthly := b.AmountMinor
-				periodBudget := monthly * int64(months)
-				remaining := periodBudget - row.spend
+				remaining := monthly - row.spend
 				c.MonthlyBudgetMinor = &monthly
-				c.PeriodBudgetMinor = &periodBudget
 				c.RemainingMinor = &remaining
-				c.OverBudget = row.spend > periodBudget
+				c.OverBudget = row.spend > monthly
 				if c.OverBudget {
-					c.OverBudgetByMinor = row.spend - periodBudget
+					c.OverBudgetByMinor = row.spend - monthly
 				}
 			}
 		}
@@ -187,13 +170,11 @@ func (s *Store) Dashboard(ctx context.Context, start, end string) (domain.Dashbo
 			continue
 		}
 		monthly := b.AmountMinor
-		periodBudget := monthly * int64(months)
-		remaining := periodBudget
+		remaining := monthly
 		d.Categories = append(d.Categories, domain.CategorySpend{
 			LabelID:            &id,
 			LabelName:          b.LabelName,
 			MonthlyBudgetMinor: &monthly,
-			PeriodBudgetMinor:  &periodBudget,
 			RemainingMinor:     &remaining,
 		})
 	}
@@ -205,16 +186,16 @@ func (s *Store) Dashboard(ctx context.Context, start, end string) (domain.Dashbo
 	})
 	for i := range d.Categories {
 		c := &d.Categories[i]
-		if totalSpend > 0 {
+		if totalSpend > 0 && c.SpendMinor > 0 {
 			c.SharePct = int((c.SpendMinor*100 + totalSpend/2) / totalSpend)
 		}
 		if c.MonthlyBudgetMinor != nil {
 			d.BudgetCount++
-			d.TotalBudgetMinor += *c.PeriodBudgetMinor
+			d.TotalBudgetMinor += *c.MonthlyBudgetMinor
 			d.BudgetedSpendMinor += c.SpendMinor
 			if c.OverBudget {
 				d.OverBudgetCount++
-				d.OverBudgetMinor += c.SpendMinor - *c.PeriodBudgetMinor
+				d.OverBudgetMinor += c.OverBudgetByMinor
 			}
 		} else {
 			d.UnbudgetedSpendMinor += c.SpendMinor
@@ -222,6 +203,9 @@ func (s *Store) Dashboard(ctx context.Context, start, end string) (domain.Dashbo
 	}
 	if d.TotalBudgetMinor > 0 {
 		d.BudgetPct = int((d.BudgetedSpendMinor*100 + d.TotalBudgetMinor/2) / d.TotalBudgetMinor)
+		if d.BudgetPct < 0 {
+			d.BudgetPct = 0
+		}
 		if d.BudgetPct > 100 {
 			d.BudgetPct = 100
 		}
@@ -231,11 +215,11 @@ func (s *Store) Dashboard(ctx context.Context, start, end string) (domain.Dashbo
 		SELECT payee, COALESCE(SUM(-amount_minor), 0), COUNT(*)
 		FROM transactions
 		WHERE deleted_at IS NULL AND excluded = 0
-			AND posted_on >= ? AND posted_on <= ?
-			AND amount_minor < 0
+			AND posted_on >= ? AND posted_on < ?
+			AND amount_minor < 0`+accountFilter+`
 		GROUP BY payee
 		ORDER BY SUM(-amount_minor) DESC, payee ASC
-		LIMIT 3`, start, end)
+		LIMIT 3`, args...)
 	if err != nil {
 		return domain.Dashboard{}, mapErr(err)
 	}
@@ -255,7 +239,11 @@ func (s *Store) Dashboard(ctx context.Context, start, end string) (domain.Dashbo
 
 	included := false
 	recent, err := s.ListTransactions(ctx, domain.TransactionFilter{
-		From: start, To: end, Excluded: &included, Limit: 5,
+		AccountID: accountID,
+		From:      firstDay,
+		To:        end.AddDate(0, 0, -1).Format(domain.DateLayout),
+		Excluded:  &included,
+		Limit:     5,
 	})
 	if err != nil {
 		return domain.Dashboard{}, err
@@ -263,8 +251,4 @@ func (s *Store) Dashboard(ctx context.Context, start, end string) (domain.Dashbo
 	d.Recent = recent.Transactions
 
 	return d, nil
-}
-
-func calendarMonths(start, end time.Time) int {
-	return (end.Year()-start.Year())*12 + int(end.Month()-start.Month()) + 1
 }

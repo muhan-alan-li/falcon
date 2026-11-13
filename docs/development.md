@@ -3,20 +3,50 @@
 ## Toolchain
 
 - Go 1.24 or later.
-- Node.js 20 or later, only to regenerate CSS.
+- Node.js 22 or later for the client build.
 - SQLite is not needed. The app uses the pure Go driver.
 
 ## Commands
 
 ```sh
-make build
-make test
-make vet
-make bench
+npm ci
+npm run typecheck
+npm test
+npm run build
 
-make migrate
-go run ./cmd/budget serve
+make build
+go test ./...
+go vet ./...
+make bench
 ```
+
+`make build` runs the client build, then `go build`. The Go build uses the committed client in `web/dist`.
+
+## Client development
+
+Run the Go server and the Vite development server in two terminals:
+
+```sh
+make dev-api
+npm run dev
+```
+
+Open `http://127.0.0.1:5173`. Vite proxies `/api` to `http://127.0.0.1:8080`.
+
+The client source is in `web/src/`:
+
+```text
+web/src/api/         Typed API client and API types
+web/src/components/  Shared components
+web/src/hooks/       Data and layout hooks
+web/src/lib/         Money, date, and filter helpers
+web/src/pages/       One file for each page
+web/src/index.css    Tailwind entry and design tokens
+```
+
+The client uses React Router. The server sends `index.html` for a client route. Add a route in `web/src/App.tsx` and a page in `web/src/pages/`.
+
+After a client change, run `npm run build`. The Go server embeds `web/dist`, so restart the server to see the new build at `http://127.0.0.1:8080`.
 
 ## Local run
 
@@ -25,8 +55,8 @@ Use the Makefile targets:
 ```sh
 make account        # First account. Uses the ACCOUNT, TYPE, and CURRENCY defaults.
 make import         # FILE, ACCOUNT, PROFILE, PERIOD_START, and PERIOD_END.
-make run            # Foreground server. Stop the service first.
-make install-service  # Build, install, enable, and start the user service.
+make serve          # Foreground server. Stop the service first.
+make deploy         # Build, install, enable, and restart the hosted client.
 make start
 make status
 make logs
@@ -36,7 +66,7 @@ make stop
 The default data directory is `./data`. The default address is `127.0.0.1:8080`. The variables `DATA_DIR` and `ADDR` override these values.
 
 ```sh
-make start DATA_DIR=./data ADDR=127.0.0.1:8090
+make serve DATA_DIR=./data ADDR=127.0.0.1:8090
 ```
 
 Other data commands:
@@ -52,7 +82,7 @@ make backup BACKUP_OUT=backup.db
 The user service runs `scripts/run-budget.sh`. The script binds `127.0.0.1:8080` and the Tailscale IPv4 address on the same port.
 
 ```sh
-make install-service
+make deploy
 make status
 make stop
 ```
@@ -76,15 +106,9 @@ Tailscale Serve proxies `127.0.0.1:8080`.
 
 ## CSS and theme
 
-The repository commits `web/static/app.css`. The server embeds this file. Manrope is vendored in `web/static/fonts/`.
+The client imports `web/src/index.css`. Tailwind CSS 4 reads the classes in `web/src/`. The design tokens are at the top of the file. Change the tokens there. Do not change the component rules to change a colour.
 
-The colour family is a set of tokens at the top of `web/styles/input.css`. Change the tokens there. Do not change the component rules to change a colour.
-
-To change styles, edit `web/styles/input.css` or the templates, then run:
-
-```sh
-make css-install
-```
+Manrope is vendored in `web/src/assets/fonts/`. The Vite build writes the fonts to `web/dist/assets/`.
 
 ## Test data
 
@@ -94,5 +118,5 @@ make css-install
 
 - Keep `main` green.
 - Do feature work on a branch.
-- Run `go test ./...` and `go vet ./...` before a merge.
+- Run `npm run typecheck`, `npm test`, `go test ./...`, and `go vet ./...` before a merge.
 - Write commit messages in the imperative.

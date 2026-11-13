@@ -1,10 +1,10 @@
 # Requirements
 
-Status: accepted v0.2. Scope: version 0.1. The API contract is in `docs/api.md`.
+Status: accepted v0.3. Scope: version 0.1. The API contract is in `docs/api.md`.
 
 ## Purpose
 
-Budget is a personal budgeting app for one user. It runs on a home server or a personal computer. It imports bank CSV files, stores transactions in SQLite, and lets the user review and label transactions.
+Budget is a personal budgeting app for one user. It runs on a home server or a personal computer. It imports bank CSV files, stores transactions in SQLite, and lets the user review and label transactions. The browser client uses TypeScript and React. The client reads and writes through the JSON API.
 
 Data stays on the machine. Version 0.1 has no cloud service, no multi-user access, and no authentication.
 
@@ -17,6 +17,7 @@ Data stays on the machine. Version 0.1 has no cloud service, no multi-user acces
 - **Budget:** a monthly spending limit for one label.
 - **Statement period:** the start and end date of one import.
 - **Import:** one recorded CSV file and its metadata.
+- **Web client:** the browser application that reads and writes through the JSON API.
 
 ## Import
 
@@ -28,7 +29,7 @@ Data stays on the machine. Version 0.1 has no cloud service, no multi-user acces
   - A corrected row arrives as a new row. The user removes the old row.
 - **IMP-4** An import is all or nothing. On a row error, the app stops and prints the file, line, and reason. The database keeps no partial statement.
 - **IMP-5** The app copies the raw file into the data directory. It records the file name, stored path, hash, account, period, row count, and time.
-- **IMP-6** The app lists all transactions, newest first. Each row shows its source import. The web list shows 100 rows per page. SQL supplies the total.
+- **IMP-6** The app lists all transactions, newest first. Each row shows its source import. The web list shows one page of rows. The user selects the page size: best fit (default), 5, 10, or 20 rows. Best fit uses the viewport and stays between 5 and 50 rows. SQL supplies the total.
 - **IMP-7** The parser reads quoted fields that contain newlines. The Amex file uses this format for city and province.
 - **IMP-8** The importer stores amounts as signed minor units. Money out is negative. Money in is positive. The profile states the sign rule of the bank.
 
@@ -50,23 +51,34 @@ Data stays on the machine. Version 0.1 has no cloud service, no multi-user acces
 
 - **RPT-1** The user can filter by account, label, date range, free text, unlabeled rows, and excluded rows.
 - **RPT-2** The list shows a total for the current filter. The total omits excluded rows.
-- **RPT-3** The user can see net spend per label for one month. Net spend is the sum of `-amount_minor` for rows that are not deleted and not excluded. A refund offsets spend. Rows with no label form one group.
+- **RPT-3** The user can see net spend per label for one month on the dashboard. Net spend is the sum of -amount_minor for rows that are not deleted and not excluded. A refund offsets spend. Rows with no label form one group.
+
+## Web client
+
+- **WEB-1** The browser client uses TypeScript and React. The server sends one HTML document and the built client assets from its own origin.
+- **WEB-2** The client reads and writes only through `/api/v1`. The client never opens the SQLite file.
+- **WEB-3** The client keeps the transaction filters, the paging offset, the selection mode, the dashboard month, and the dashboard account in the URL. A reload keeps the view.
+- **WEB-4** The client shows a notice when an API request fails. A form keeps the user input after an error.
+- **WEB-5** The client asks for confirmation before it deletes a transaction, a selection, or a label.
+- **WEB-6** The client has these pages: dashboard, transactions, transaction form, setup, and imports.
+- **WEB-7** The client uses no third-party network resource. All scripts, styles, and fonts come from the server origin.
 
 ## Dashboard
 
-- **DASH-1** The dashboard shows the latest completed statement period by default. A completed period ends before today. The user can select another completed period.
+- **DASH-1** The dashboard shows the latest month with included transactions by default. A month uses the calendar month. The user can select any month.
 - **DASH-2** The dashboard shows money in, money out, net, daily average, transaction count, and charge count.
-- **DASH-3** The dashboard shows expenses by label with the share of total expenses, the budget, and the remaining or over-budget amount.
-- **DASH-4** The dashboard shows total period budget, spend in budgeted labels, spend in labels without a budget, and the count and amount over budget.
+- **DASH-3** The dashboard shows net spend by label with the share of total net spend, the monthly budget, and the remaining or over-budget amount.
+- **DASH-4** The dashboard shows total monthly budget, net spend in budgeted labels, net spend in labels without a budget, and the count and amount over budget.
 - **DASH-5** The dashboard shows the top three merchants by charges.
 - **DASH-6** Version 0.1 does not convert currencies. Dashboard totals assume one currency.
+- **DASH-7** The dashboard can filter by account. The budget comparison is hidden when one account is selected.
 
 ## Budgets
 
 - **BUD-1** The user can set or clear one monthly budget for each label.
-- **BUD-2** The period budget is the monthly budget times the number of calendar months in the statement period.
-- **BUD-3** The budget comparison uses charges. A charge is a negative amount that is not deleted and not excluded.
-- **BUD-4** The app compares budget spend per label. The app does not roll unused budget into the next period.
+- **BUD-2** The monthly budget applies to the selected calendar month.
+- **BUD-3** The budget comparison uses net spend. Net spend is the sum of -amount_minor for rows that are not deleted and not excluded. A refund offsets spend.
+- **BUD-4** The app compares budget spend per label. The app does not roll unused budget into the next month.
 
 ## Accounts
 
@@ -81,12 +93,13 @@ Data stays on the machine. Version 0.1 has no cloud service, no multi-user acces
 ## Non-functional
 
 - **NFR-1** Personal use only: one user and one server process. The server binds to localhost by default. The user can bind a LAN or Tailscale address. The app has no authentication. A browser mutation with an `Origin` header must have a same-origin host.
-- **NFR-2** Go. SQLite in WAL mode.
-- **NFR-3** A page of 100 transactions from a set of 10,000 renders in under one second. The measurement is the HTTP handler time.
-- **NFR-4** No network calls, no telemetry, and no CDN. The app serves all scripts and styles from its own origin.
+- **NFR-2** Go server. React and TypeScript client. SQLite in WAL mode.
+- **NFR-3** An API response for 100 transactions from a set of 10,000 completes in under one second. The measurement is the HTTP handler time.
+- **NFR-4** No network calls, no telemetry, and no CDN. The app serves all scripts and styles from its own origin. The Go binary embeds the built client.
 - **NFR-5** Amounts are integers in minor units. Never floats.
 - **NFR-6** A broken bank format gives a clear error, not silent bad data.
 - **NFR-7** The server uses one SQLite connection with a busy timeout of 5 seconds.
+- **NFR-8** The client build uses the locked Node packages in `package-lock.json`. The server does not need Node at run time.
 
 ## Amex Canada profile
 
