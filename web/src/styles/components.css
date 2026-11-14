@@ -403,6 +403,7 @@ button.link-small {
 }
 
 .import-form {
+  max-width: none;
   margin-bottom: 22px;
 }
 
