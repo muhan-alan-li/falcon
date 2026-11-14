@@ -76,10 +76,6 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .dashboard-grid {
-    grid-template-columns: 1fr;
-  }
-
   .dashboard-frame {
     padding: 16px;
   }
@@ -95,18 +91,6 @@
 
   .dashboard-frame .stat-value {
     font-size: 1.3rem;
-  }
-
-  .dashboard-frame .dashboard-main {
-    padding-right: 0;
-    border-right: 0;
-  }
-
-  .dashboard-frame .dashboard-side {
-    padding-left: 0;
-    margin-top: 14px;
-    padding-top: 14px;
-    border-top: 1px solid var(--line);
   }
 
   .dashboard-frame .period-bar {
@@ -133,6 +117,15 @@
 }
 
 @media (max-width: 640px) {
+  .pie-wrap {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+  }
+
+  .pie-legend {
+    width: 100%;
+  }
+
   .data-table th,
   .data-table td {
     padding-inline: 12px;

@@ -69,7 +69,7 @@ function renderDashboard(path: string) {
 }
 
 describe("DashboardPage", () => {
-  it("uses the default month from the API response", async () => {
+  it("shows the loading state before the dashboard data", async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes("/api/v1/accounts")) {
@@ -84,15 +84,52 @@ describe("DashboardPage", () => {
 
     renderDashboard("/dashboard");
 
+    expect(screen.getByText(/Loading dashboard/)).toBeInTheDocument();
+    expect(await screen.findByText("Groceries")).toBeInTheDocument();
+  });
+
+  it("uses the default month from the API response", async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/accounts")) {
+        return json({ accounts });
+      }
+      if (url.includes("/api/v1/dashboard")) {
+        return json(dashboard);
+      }
+      if (url.includes("/api/v1/transactions")) {
+        return json({ transactions: [], total: 0 });
+      }
+      return json({ error: { code: "not_found", message: "not found" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderDashboard("/dashboard");
+
     expect(await screen.findByText("Overview")).toBeInTheDocument();
     expect(await screen.findByText("October 2026")).toBeInTheDocument();
     expect(screen.getByText("985.01")).toBeInTheDocument();
     expect(screen.getByText("Groceries")).toBeInTheDocument();
-    expect(screen.getByText("Corner Store")).toBeInTheDocument();
-    expect(screen.getByText("Budget status")).toBeInTheDocument();
+    expect(screen.getByText("760.90")).toBeInTheDocument();
+    expect(screen.getByText("of 600.00 · 127%")).toBeInTheDocument();
+    expect(screen.getByText("300.00 budget · 44.25 over")).toBeInTheDocument();
+    expect(screen.getByText("no change vs Sep")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Groceries"));
+
+    expect(
+      await screen.findByRole("region", { name: "Groceries breakdown" }),
+    ).toBeInTheDocument();
+    const transactionCall = fetchMock.mock.calls
+      .map((call) => String(call[0]))
+      .find((url) => url.includes("/api/v1/transactions"));
+    expect(transactionCall).toContain("label_id=1");
+    expect(transactionCall).toContain("from=2026-10-01");
+    expect(transactionCall).toContain("to=2026-10-31");
+    expect(transactionCall).toContain("excluded=false");
   });
 
-  it("hides budget comparison for one account", async () => {
+  it("sends the selected account to the dashboard query", async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes("/api/v1/accounts")) {
@@ -113,14 +150,6 @@ describe("DashboardPage", () => {
       .map((call) => String(call[0]))
       .filter((url) => url.includes("/api/v1/dashboard"));
     expect(dashboardCalls.some((url) => url.includes("account_id=1"))).toBe(true);
-
-    expect(
-      screen.getByText(
-        "Budget status uses all accounts. Select all accounts to compare budgets.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/Over by 44\.25/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/300\.00/)).not.toBeInTheDocument();
   });
 
   it("requests a new month when the month changes", async () => {
