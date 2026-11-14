@@ -19,8 +19,6 @@ body {
   min-height: 100vh;
   margin: 0;
   background: var(--bg);
-  background-image: radial-gradient(circle at 50% -18%, var(--accent-soft) 0, transparent 46%);
-  background-repeat: no-repeat;
   color: var(--ink);
   font-weight: 400;
 }

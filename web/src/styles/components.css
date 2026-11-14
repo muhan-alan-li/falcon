@@ -162,12 +162,12 @@
 
 .btn-danger {
   background: var(--negative);
-  color: #fff;
+  color: var(--negative-ink);
 }
 
 .btn-danger:hover {
-  background: #8c2f1b;
-  color: #fff;
+  background: var(--negative-hover);
+  color: var(--negative-ink);
 }
 
 .btn-ghost {
