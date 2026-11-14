@@ -280,15 +280,9 @@ export function TransactionTable({
       offset={page.offset}
       limit={page.limit}
       summary={
-        <>
-          <p className="muted">
-            Showing {page.transactions.length} of {page.total_count} transactions
-          </p>
-          <div className="result-total">
-            <span className="field-label">Total</span>
-            <strong>{formatMinor(page.total_minor)}</strong>
-          </div>
-        </>
+        <p className="muted">
+          Showing {page.transactions.length} of {page.total_count} transactions
+        </p>
       }
       actions={
         <button type="button" className="btn btn-secondary btn-sm" onClick={onToggleSelect}>

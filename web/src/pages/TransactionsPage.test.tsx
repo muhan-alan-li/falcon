@@ -89,7 +89,7 @@ describe("TransactionsPage", () => {
 
     expect(await screen.findByText("EXAMPLE COFFEE SHOP")).toBeInTheDocument();
     expect(screen.getByText("Lunch")).toBeInTheDocument();
-    expect(screen.getAllByText("-12.34")).toHaveLength(2);
+    expect(screen.getByText("-12.34")).toBeInTheDocument();
     expect(screen.getByText("Showing 1 of 1 transactions")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Select" })).toBeInTheDocument();
   });
