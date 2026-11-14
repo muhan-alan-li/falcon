@@ -73,7 +73,6 @@ describe("SetupPage", () => {
     expect(screen.getAllByText("Credit card").length).toBeGreaterThan(0);
     expect(screen.getByText("CAD")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Food")).toBeInTheDocument();
-    expect(screen.getByText("3")).toBeInTheDocument();
     expect(await screen.findByDisplayValue("150.00")).toBeInTheDocument();
   });
 
@@ -144,5 +143,42 @@ describe("SetupPage", () => {
         }),
       );
     });
+  });
+
+  it("keeps an unsaved budget value when the labels reload", async () => {
+    let labelCalls = 0;
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/accounts")) {
+        return json({ accounts: [account] });
+      }
+      if (url.endsWith("/api/v1/labels") && init?.method === undefined) {
+        labelCalls += 1;
+        return json({ labels: [label] });
+      }
+      if (url.endsWith("/api/v1/budgets") && init?.method === undefined) {
+        return json({ budgets: [budget] });
+      }
+      if (url.endsWith("/api/v1/labels/1") && init?.method === "PATCH") {
+        return json(label);
+      }
+      return json({ error: { code: "not_found", message: "not found" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderSetup();
+
+    const input = await screen.findByDisplayValue("150.00");
+    fireEvent.change(input, { target: { value: "175.00" } });
+    const renameButton = screen.getAllByRole("button", { name: "Save" })[0];
+    expect(renameButton).toBeDefined();
+    if (renameButton) {
+      fireEvent.click(renameButton);
+    }
+
+    await waitFor(() => {
+      expect(labelCalls).toBeGreaterThan(1);
+    });
+    expect(screen.getByLabelText("Monthly budget for Food")).toHaveValue("175.00");
   });
 });

@@ -1,5 +1,4 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
 import { api, apiErrorMessage } from "../api/client";
 import type { AccountType, LabelWithCount } from "../api/types";
 import { EmptyState } from "../components/EmptyState";
@@ -57,15 +56,26 @@ export function SetupPage() {
   const [budgetSaving, setBudgetSaving] = useState(false);
 
   useEffect(() => {
-    if (!labelData.data) {
+    const data = labelData.data;
+    if (!data) {
       return;
     }
-    const next: Record<number, string> = {};
-    for (const label of labelData.data.labels) {
-      const amount = labelData.data.budgets.get(label.id);
-      next[label.id] = amount === undefined ? "" : formatMinor(amount);
-    }
-    setBudgetValues(next);
+    setBudgetValues((current) => {
+      const next: Record<number, string> = { ...current };
+      for (const label of data.labels) {
+        if (next[label.id] === undefined) {
+          const amount = data.budgets.get(label.id);
+          next[label.id] = amount === undefined ? "" : formatMinor(amount);
+        }
+      }
+      const ids = new Set(data.labels.map((label) => label.id));
+      for (const key of Object.keys(next)) {
+        if (!ids.has(Number(key))) {
+          delete next[Number(key)];
+        }
+      }
+      return next;
+    });
   }, [labelData.data]);
 
   async function createAccount(event: FormEvent<HTMLFormElement>) {
@@ -145,6 +155,11 @@ export function SetupPage() {
           return api.setBudget(item.id, item.amount);
         }),
       );
+      const saved: Record<number, string> = {};
+      for (const item of updates) {
+        saved[item.id] = item.amount === null ? "" : formatMinor(item.amount);
+      }
+      setBudgetValues((current) => ({ ...current, ...saved }));
       setBudgetSaved(true);
       labelData.reload();
     } catch (cause) {
@@ -290,16 +305,6 @@ export function SetupPage() {
         <section className="panel setup-panel">
           <div className="panel-head">
             <h2 className="section-title">Labels and budgets</h2>
-            {labels.length > 0 ? (
-              <button
-                type="submit"
-                form="save-budgets"
-                className="btn btn-primary btn-sm"
-                disabled={budgetSaving}
-              >
-                {budgetSaving ? "Saving…" : "Save budgets"}
-              </button>
-            ) : null}
           </div>
 
           {budgetSaved ? <Notice kind="ok">Budgets updated.</Notice> : null}
@@ -333,7 +338,6 @@ export function SetupPage() {
                 <thead>
                   <tr>
                     <th>Label</th>
-                    <th>Txns</th>
                     <th>Monthly budget</th>
                     <th className="cell-actions">
                       <span className="sr-only">Actions</span>
@@ -343,13 +347,13 @@ export function SetupPage() {
                 <tbody>
                   {labelData.loading && !labelData.data ? (
                     <tr>
-                      <td colSpan={4} className="empty">
+                      <td colSpan={3} className="empty">
                         Loading labels…
                       </td>
                     </tr>
                   ) : labels.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="empty">
+                      <td colSpan={3} className="empty">
                         <EmptyState inline title="No labels">
                           Create the first label above.
                         </EmptyState>
@@ -376,6 +380,19 @@ export function SetupPage() {
               </table>
             </div>
           </div>
+
+          {labels.length > 0 ? (
+            <div className="form-actions setup-actions">
+              <button
+                type="submit"
+                form="save-budgets"
+                className="btn btn-primary btn-sm"
+                disabled={budgetSaving}
+              >
+                {budgetSaving ? "Saving…" : "Save budgets"}
+              </button>
+            </div>
+          ) : null}
         </section>
       </div>
     </div>
@@ -439,12 +456,6 @@ function LabelRow({
             Save
           </button>
         </form>
-      </td>
-      <td className="mono">
-        {label.transaction_count}{" "}
-        <Link to={`/transactions?label_id=${label.id}`} className="link-small">
-          View
-        </Link>
       </td>
       <td>
         <input

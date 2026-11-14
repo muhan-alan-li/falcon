@@ -279,12 +279,6 @@
     align-self: center;
   }
 
-  .label-table td:nth-child(2)::after {
-    color: var(--muted);
-    content: " transactions";
-    font-size: 11px;
-  }
-
   .label-table td.cell-actions {
     grid-column: 2;
   }

@@ -499,7 +499,7 @@
   display: grid;
   grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr);
   gap: 12px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .setup-panel {
@@ -541,6 +541,10 @@
 
 .setup-form .btn {
   flex: 0 0 auto;
+}
+
+.setup-actions {
+  margin-top: 10px;
 }
 
 .data-table-compact th {
