@@ -6,6 +6,14 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=%h/budget
+# Machine-specific values live in %h/budget/.env, which git does not track.
+#EnvironmentFile=%h/budget/.env
+# Cloudflare Access. Uncomment and fill in to require a valid Access token
+# on every request. Use the same values for --cf-team and --cf-aud.
+# Environment=BUDGET_ACCESS_TEAM_DOMAIN=example.cloudflareaccess.com
+# Environment=BUDGET_ACCESS_AUDIENCE=<APPLICATION-AUD-TAG>
+# Development only. Never enable on the public service.
+# Environment=BUDGET_DEV_TRUST_LOCAL=1
 ExecStart=%h/budget/scripts/run-budget.sh
 Restart=on-failure
 RestartSec=2

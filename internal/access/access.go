@@ -1,0 +1,218 @@
+// Package access verifies Cloudflare Access tokens and guards HTTP routes.
+//
+// Cloudflare Access adds a signed JWT to every request that passes the
+// Access policy. The header is Cf-Access-Jwt-Assertion. The server checks
+// the signature against the Cloudflare public keys, checks the audience tag,
+// and maps the email claim to the caller identity.
+package access
+
+import (
+	"context"
+	"crypto/rsa"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/big"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+)
+
+// HeaderName is the request header that carries the Cloudflare Access token.
+const HeaderName = "Cf-Access-Jwt-Assertion"
+
+// Identity is the authenticated caller.
+type Identity struct {
+	Email string
+}
+
+type ctxKey struct{}
+
+// WithIdentity stores the identity in the context.
+func WithIdentity(ctx context.Context, id Identity) context.Context {
+	return context.WithValue(ctx, ctxKey{}, id)
+}
+
+// FromContext returns the identity that the guard stored. It returns false
+// when the request carried no verified token.
+func FromContext(ctx context.Context) (Identity, bool) {
+	id, ok := ctx.Value(ctxKey{}).(Identity)
+	return id, ok
+}
+
+// Verifier checks Cloudflare Access tokens. It fetches the Cloudflare public
+// keys once and refreshes them after a signature check fails on an unknown
+// key id.
+type Verifier struct {
+	teamDomain  string
+	audience    string
+	certBaseURL string
+	httpClient  *http.Client
+	now         func() time.Time
+
+	mu   sync.Mutex
+	keys map[string]*rsa.PublicKey
+}
+
+// NewVerifier returns a verifier for one Access application.
+// teamDomain is the team domain, for example example.cloudflareaccess.com.
+// audience is the Access application audience tag (AUD).
+func NewVerifier(teamDomain, audience string) *Verifier {
+	teamDomain = strings.TrimPrefix(teamDomain, "https://")
+	teamDomain = strings.TrimSuffix(teamDomain, "/")
+	return &Verifier{
+		teamDomain:  teamDomain,
+		audience:    audience,
+		certBaseURL: "https://" + teamDomain,
+		httpClient:  &http.Client{Timeout: 10 * time.Second},
+		now:         time.Now,
+		keys:        map[string]*rsa.PublicKey{},
+	}
+}
+
+// claims is the token payload. Cloudflare puts the member email in the
+// email claim and the application tag in aud.
+type claims struct {
+	jwt.RegisteredClaims
+	Email string `json:"email"`
+}
+
+// Verify checks one raw token and returns the caller identity.
+func (v *Verifier) Verify(raw string) (Identity, error) {
+	if v.teamDomain == "" || v.audience == "" {
+		return Identity{}, errors.New("access verifier is not configured")
+	}
+	token, err := jwt.ParseWithClaims(raw, &claims{}, v.keyfunc,
+		jwt.WithValidMethods([]string{"RS256"}),
+		jwt.WithAudience(v.audience),
+		jwt.WithExpirationRequired(),
+		jwt.WithTimeFunc(v.now),
+	)
+	if err != nil {
+		return Identity{}, fmt.Errorf("access token check failed: %w", err)
+	}
+	c, ok := token.Claims.(*claims)
+	if !ok {
+		return Identity{}, errors.New("access token check failed: unexpected claims")
+	}
+	return Identity{Email: c.Email}, nil
+}
+
+// keyfunc returns the public key for the token key id. It refreshes the key
+// cache once when the key id is unknown, because Cloudflare can rotate keys.
+func (v *Verifier) keyfunc(token *jwt.Token) (any, error) {
+	kid, _ := token.Header["kid"].(string)
+	if kid == "" {
+		return nil, errors.New("access token has no key id")
+	}
+	if key := v.lookupKey(kid); key != nil {
+		return key, nil
+	}
+	if err := v.refreshKeys(); err != nil {
+		return nil, fmt.Errorf("access key refresh failed: %w", err)
+	}
+	if key := v.lookupKey(kid); key != nil {
+		return key, nil
+	}
+	return nil, fmt.Errorf("access token has unknown key id %q", kid)
+}
+
+func (v *Verifier) lookupKey(kid string) *rsa.PublicKey {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.keys[kid]
+}
+
+// refreshKeys fetches the Cloudflare public keys and replaces the cache.
+func (v *Verifier) refreshKeys() error {
+	url := v.certBaseURL + "/cdn-cgi/access/certs"
+	resp, err := v.httpClient.Get(url)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("key endpoint returned HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+	var doc struct {
+		Keys []struct {
+			Kty string `json:"kty"`
+			Kid string `json:"kid"`
+			N   string `json:"n"`
+			E   string `json:"e"`
+		} `json:"keys"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return err
+	}
+	keys := map[string]*rsa.PublicKey{}
+	for _, k := range doc.Keys {
+		if k.Kty != "RSA" {
+			continue
+		}
+		key, err := parseRSAKey(k.N, k.E)
+		if err != nil {
+			continue
+		}
+		keys[k.Kid] = key
+	}
+	if len(keys) == 0 {
+		return errors.New("key endpoint returned no RSA keys")
+	}
+	v.mu.Lock()
+	v.keys = keys
+	v.mu.Unlock()
+	return nil
+}
+
+// parseRSAKey builds an RSA public key from the JWK base64url fields.
+func parseRSAKey(n, e string) (*rsa.PublicKey, error) {
+	rawN, err := base64.RawURLEncoding.DecodeString(n)
+	if err != nil {
+		return nil, err
+	}
+	rawE, err := base64.RawURLEncoding.DecodeString(e)
+	if err != nil {
+		return nil, err
+	}
+	return &rsa.PublicKey{
+		N: new(big.Int).SetBytes(rawN),
+		E: int(new(big.Int).SetBytes(rawE).Int64()),
+	}, nil
+}
+
+// Guard rejects a request without a valid Access token. When devTrustLocal is
+// true, a request with no token passes as a local development request. A
+// request with a token must always carry a valid token, also in development.
+func Guard(next http.Handler, v *Verifier, devTrustLocal bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw := r.Header.Get(HeaderName)
+		if raw == "" && devTrustLocal {
+			next.ServeHTTP(w, r)
+			return
+		}
+		id, err := v.Verify(raw)
+		if err != nil {
+			writeUnauthorized(w, "sign in through Cloudflare Access to use this app")
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(WithIdentity(r.Context(), id)))
+	})
+}
+
+// writeUnauthorized sends the error body shape from docs/api.md.
+func writeUnauthorized(w http.ResponseWriter, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusUnauthorized)
+	body := `{"error":{"code":"unauthorized","message":"` + message + `"}}`
+	_, _ = io.WriteString(w, body)
+}

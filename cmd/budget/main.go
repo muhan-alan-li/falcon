@@ -14,6 +14,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/muhan-alan-li/falcon/internal/access"
 	"github.com/muhan-alan-li/falcon/internal/api"
 	"github.com/muhan-alan-li/falcon/internal/config"
 	"github.com/muhan-alan-li/falcon/internal/db"
@@ -126,8 +127,26 @@ func runServe(cfg config.Config, args []string) error {
 	fs.SetOutput(io.Discard)
 	var addrs addrList
 	fs.Var(&addrs, "addr", "listen address; repeat the flag for more addresses")
+	cfTeam := fs.String("cf-team", "", "Cloudflare Access team domain, for example example.cloudflareaccess.com")
+	cfAud := fs.String("cf-aud", "", "Cloudflare Access application audience tag")
+	devTrust := fs.Bool("dev-trust-local", false, "trust requests with no Access token (development only)")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *cfTeam == "" {
+		*cfTeam = cfg.AccessTeamDomain
+	}
+	if *cfAud == "" {
+		*cfAud = cfg.AccessAudience
+	}
+	if !*devTrust {
+		*devTrust = cfg.DevTrustLocal
+	}
+	var verifier *access.Verifier
+	if *cfTeam != "" && *cfAud != "" {
+		verifier = access.NewVerifier(*cfTeam, *cfAud)
+	} else {
+		fmt.Fprintln(os.Stderr, "warning: access guard disabled; set --cf-team and --cf-aud to require Cloudflare Access tokens")
 	}
 	if len(addrs) == 0 {
 		addrs = append(addrs, cfg.Addr)
@@ -144,6 +163,9 @@ func runServe(cfg config.Config, args []string) error {
 	root.Handle("/api/v1/", api.New(st))
 	root.Handle("/", web.New())
 	handler := httpx.SameOriginGuard(root)
+	if verifier != nil {
+		handler = access.Guard(handler, verifier, *devTrust)
+	}
 
 	errs := make(chan error, len(addrs))
 	for _, addr := range addrs {

@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const (
@@ -13,13 +14,23 @@ const (
 type Config struct {
 	DataDir string
 	Addr    string
+
+	// Cloudflare Access. Both values must be set to enable the token guard.
+	AccessTeamDomain string
+	AccessAudience   string
+
+	// DevTrustLocal lets a request with no Access token pass. Development only.
+	DevTrustLocal bool
 }
 
 // Load reads the configuration from the environment.
 func Load() Config {
 	return Config{
-		DataDir: envOr("BUDGET_DATA_DIR", DefaultDataDir),
-		Addr:    envOr("BUDGET_ADDR", DefaultAddr),
+		DataDir:          envOr("BUDGET_DATA_DIR", DefaultDataDir),
+		Addr:             envOr("BUDGET_ADDR", DefaultAddr),
+		AccessTeamDomain: os.Getenv("BUDGET_ACCESS_TEAM_DOMAIN"),
+		AccessAudience:   os.Getenv("BUDGET_ACCESS_AUDIENCE"),
+		DevTrustLocal:    envBool("BUDGET_DEV_TRUST_LOCAL"),
 	}
 }
 
@@ -28,6 +39,11 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func envBool(key string) bool {
+	v := strings.ToLower(os.Getenv(key))
+	return v == "1" || v == "true" || v == "yes"
 }
 
 func (c Config) DBPath() string     { return filepath.Join(c.DataDir, "budget.db") }

@@ -22,9 +22,12 @@ The deployment is one Go binary and one data directory. There is one server proc
 - `/api/v1` is the JSON contract for all clients.
 - The React client uses `/api/v1` for all data. Client routes are private to the web client. They are not a contract.
 - The server sends `index.html` for a client route. It sends HTTP 404 for a missing asset under `/assets/`.
-- The app has no authentication. Access control comes from the bind address and the tailnet.
+- The app has no passwords and no login page. Access control comes from Cloudflare Access when the tunnel serves the app, and from the bind address otherwise.
+- When `--cf-team` and `--cf-aud` are set, `serve` requires a valid Cloudflare Access token in `Cf-Access-Jwt-Assertion` on every request. A request without a valid token returns HTTP 401.
+- `--dev-trust-local` lets a request with no token pass. It is a development flag. Never enable it on the public service.
+- The `budget` CLI commands read the database directly. They need no token.
 - A mutation with an `Origin` header must have a same-origin host. A mismatch returns HTTP 403. A request with no `Origin` is allowed for command-line clients.
-- For a tailnet, the service binds the Tailscale address and localhost. Optional HTTPS uses Tailscale Serve on a free port in front of the localhost bind.
+- For a tunnel, the service binds localhost only. `cloudflared` forwards `budget.example.com` to the localhost bind. The setup is in `docs/deployment.md`.
 
 ## Web client
 

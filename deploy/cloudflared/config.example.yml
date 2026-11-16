@@ -1,0 +1,16 @@
+# Cloudflare Tunnel configuration for Budget.
+#
+# Copy this file to ~/.cloudflared/config.yml on the home server.
+# Replace <TUNNEL-ID> with the tunnel id from `cloudflared tunnel create budget`.
+#
+# The service points at the localhost bind of `budget serve`.
+tunnel: <TUNNEL-ID>
+credentials-file: %home%/.cloudflared/<TUNNEL-ID>.json
+
+ingress:
+  # The app. Requests carry the Cloudflare Access token in the
+  # Cf-Access-Jwt-Assertion header for the Go server to verify.
+  - hostname: <HOST>
+    service: http://localhost:8080
+  # Everything else returns HTTP 404.
+  - service: http_status:404

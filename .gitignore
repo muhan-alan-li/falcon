@@ -27,5 +27,8 @@ venv/
 .idea/
 .vscode/
 
+# Machine-specific service values
+.env
+
 # TypeScript build cache
 *.tsbuildinfo
