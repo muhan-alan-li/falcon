@@ -5,7 +5,7 @@
 #
 # The service points at the localhost bind of `budget serve`.
 tunnel: <TUNNEL-ID>
-credentials-file: %home%/.cloudflared/<TUNNEL-ID>.json
+credentials-file: /home/<user>/.cloudflared/<TUNNEL-ID>.json
 
 ingress:
   # The app. Requests carry the Cloudflare Access token in the

@@ -17,7 +17,8 @@ The server owns the data. A client never opens the SQLite file.
 - `requirements.md` records the product requirements.
 - `architecture.md` records the architecture decisions.
 - `docs/api.md` records the JSON API contract.
-- `docs/review.md` records the review findings.
+- `docs/deployment.md` records the Cloudflare Tunnel setup.
+- `docs/design-family-access.md` records the family spaces design.
 - `docs/qa-report.md` records the acceptance results.
 
 ## Repository layout
@@ -31,7 +32,7 @@ web/dist/            Built client (committed)
 web/assets.go        Embed of the built client
 deploy/              systemd user unit
 scripts/             Service start helper
-docs/                API contract and review notes
+docs/                API contract, deployment, and design notes
 ```
 
 ## Build

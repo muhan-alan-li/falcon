@@ -56,53 +56,21 @@ Use the Makefile targets:
 make account        # First account. Uses the ACCOUNT, TYPE, and CURRENCY defaults.
 make import         # FILE, ACCOUNT, PROFILE, PERIOD_START, and PERIOD_END.
 make serve          # Foreground server. Stop the service first.
-make deploy         # Build, install, enable, and restart the hosted client.
-make start
-make status
-make logs
-make stop
+make export OUT=transactions.csv
+make backup BACKUP_OUT=backup.db
 ```
 
-The default data directory is `./data`. The default address is `127.0.0.1:8080`. The variables `DATA_DIR` and `ADDR` override these values.
+`make deploy`, `make start`, `make status`, and `make stop` manage the systemd user service. The default data directory is `./data`. The default address is `127.0.0.1:8080`. The variables `DATA_DIR` and `ADDR` override these values.
 
 ```sh
 make serve DATA_DIR=./data ADDR=127.0.0.1:8090
 ```
 
-Other data commands:
+## Service and public access
 
-```sh
-make import-list
-make export OUT=transactions.csv
-make backup BACKUP_OUT=backup.db
-```
+The user service runs `scripts/run-budget.sh`. The script binds `127.0.0.1:8080` and the Tailscale IPv4 address on the same port. The service is enabled and starts at boot. The user has lingering enabled.
 
-## Tailnet access
-
-The user service runs `scripts/run-budget.sh`. The script binds `127.0.0.1:8080` and the Tailscale IPv4 address on the same port.
-
-```sh
-make deploy
-make status
-make stop
-```
-
-The service is enabled and starts at boot. The user has lingering enabled.
-
-For HTTPS through Tailscale Serve, set the operator role one time:
-
-```sh
-sudo tailscale set --operator=$USER
-```
-
-Port 443 on this machine is used by Pi-hole. Use a free port:
-
-```sh
-sudo tailscale serve --bg --https=8444 http://127.0.0.1:8080
-tailscale serve status
-```
-
-Tailscale Serve proxies `127.0.0.1:8080`.
+Public access runs through Cloudflare Tunnel. The setup is in `docs/deployment.md`. Every request needs a Cloudflare Access token. For local development without one, run `budget serve --dev-trust-local`.
 
 ## CSS and theme
 

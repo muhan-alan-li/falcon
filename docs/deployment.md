@@ -118,7 +118,13 @@ Browser ── HTTPS ──> Cloudflare (<HOST>)
    Copy the application audience tag (AUD) into `BUDGET_ACCESS_AUDIENCE`
    in `~/budget/.env`.
 
-8. Reload and restart the services:
+8. In the application Authentication settings, select only Google as the
+   identity provider and turn on Apply instant authentication. Family
+   members then go straight from the site to the Google sign-in, with no
+   Cloudflare login page in between. The team-wide One-time PIN method can
+   stay on; it never appears for this application.
+
+9. Reload and restart the services:
 
    ```sh
    systemctl --user daemon-reload
