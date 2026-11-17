@@ -20,6 +20,7 @@ func (t AccountType) Valid() bool {
 
 type Account struct {
 	ID        int64       `json:"id"`
+	SpaceID   int64       `json:"space_id"`
 	Name      string      `json:"name"`
 	Type      AccountType `json:"type"`
 	Currency  string      `json:"currency"`
@@ -43,6 +44,7 @@ type Import struct {
 
 type Label struct {
 	ID        int64     `json:"id"`
+	SpaceID   int64     `json:"space_id"`
 	Name      string    `json:"name"`
 	CreatedAt time.Time `json:"created_at"`
 }
@@ -74,7 +76,9 @@ type Transaction struct {
 }
 
 // TransactionFilter selects transactions. A zero Limit means all rows.
+// A zero SpaceID does not filter by space.
 type TransactionFilter struct {
+	SpaceID        int64
 	AccountID      *int64
 	LabelID        *int64
 	Unlabeled      bool
@@ -156,4 +160,33 @@ type Dashboard struct {
 	BudgetPct            int             `json:"budget_pct"`
 	OverBudgetCount      int             `json:"over_budget_count"`
 	OverBudgetMinor      int64           `json:"over_budget_minor"`
+}
+
+// SpaceKind is the sharing scope of a space.
+type SpaceKind string
+
+const (
+	SpacePersonal SpaceKind = "personal"
+	SpaceShared   SpaceKind = "shared"
+)
+
+// User is one person who signs in.
+type User struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Email string `json:"email,omitempty"`
+}
+
+// Space holds accounts, labels, and budgets. A user is a member of each
+// space that the user can access.
+type Space struct {
+	ID   int64     `json:"id"`
+	Kind SpaceKind `json:"kind"`
+	Name string    `json:"name"`
+}
+
+// Session is the identity of one request and the spaces of that user.
+type Session struct {
+	User   User    `json:"user"`
+	Spaces []Space `json:"spaces"`
 }

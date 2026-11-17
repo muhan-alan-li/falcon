@@ -30,5 +30,12 @@ venv/
 # Machine-specific service values
 .env
 
+# Local seed data with real names and emails.
+db/seeds/*
+!db/seeds/local.example.sql
+
+# Local Make overrides.
+make.local
+
 # TypeScript build cache
 *.tsbuildinfo

@@ -49,6 +49,7 @@ type Options struct {
 	Data        []byte
 	AccountID   int64
 	AccountName string
+	SpaceID     int64
 	PeriodStart *string
 	PeriodEnd   *string
 }
@@ -243,7 +244,7 @@ func resolveAccount(ctx context.Context, st *db.Store, opts Options) (domain.Acc
 		}
 		return account, err
 	}
-	account, err := st.GetAccountByName(ctx, opts.AccountName)
+	account, err := st.GetAccountByName(ctx, opts.SpaceID, opts.AccountName)
 	if errors.Is(err, domain.ErrNotFound) {
 		return domain.Account{}, domain.Invalid("account", "account does not exist")
 	}

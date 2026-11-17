@@ -13,11 +13,12 @@ func TestBudgetSetListReplaceAndDelete(t *testing.T) {
 	ctx := context.Background()
 	acct := mustAccount(t, st, "Amex")
 	_ = acct
-	food, err := st.CreateLabel(ctx, "Food")
+	spaceID := testSpaceID(t, st)
+	food, err := st.CreateLabel(ctx, spaceID, "Food")
 	if err != nil {
 		t.Fatal(err)
 	}
-	moved, err := st.CreateLabel(ctx, "Transport")
+	moved, err := st.CreateLabel(ctx, spaceID, "Transport")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +29,7 @@ func TestBudgetSetListReplaceAndDelete(t *testing.T) {
 	if b.AmountMinor != 20000 || b.LabelName != "Food" {
 		t.Fatalf("unexpected budget: %+v", b)
 	}
-	list, err := st.ListBudgets(ctx)
+	list, err := st.ListBudgets(ctx, spaceID)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("want one budget, got %+v %v", list, err)
 	}
@@ -39,14 +40,14 @@ func TestBudgetSetListReplaceAndDelete(t *testing.T) {
 	if err := st.ReplaceBudgets(ctx, amounts); err != nil {
 		t.Fatal(err)
 	}
-	list, err = st.ListBudgets(ctx)
+	list, err = st.ListBudgets(ctx, spaceID)
 	if err != nil || len(list) != 1 || list[0].LabelID != moved.ID || list[0].AmountMinor != 5000 {
 		t.Fatalf("unexpected budgets: %+v %v", list, err)
 	}
 	if err := st.DeleteBudget(ctx, moved.ID); err != nil {
 		t.Fatal(err)
 	}
-	list, err = st.ListBudgets(ctx)
+	list, err = st.ListBudgets(ctx, spaceID)
 	if err != nil || len(list) != 0 {
 		t.Fatalf("want no budgets, got %+v %v", list, err)
 	}
@@ -58,11 +59,12 @@ func TestDashboardBuildsSummaryCategoriesAndBudgets(t *testing.T) {
 	st := newStore(t)
 	ctx := context.Background()
 	acct := mustAccount(t, st, "Amex")
-	food, err := st.CreateLabel(ctx, "Food")
+	spaceID := testSpaceID(t, st)
+	food, err := st.CreateLabel(ctx, spaceID, "Food")
 	if err != nil {
 		t.Fatal(err)
 	}
-	transport, err := st.CreateLabel(ctx, "Transport")
+	transport, err := st.CreateLabel(ctx, spaceID, "Transport")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +99,7 @@ func TestDashboardBuildsSummaryCategoriesAndBudgets(t *testing.T) {
 			}
 		}
 	}
-	d, err := st.Dashboard(ctx, "2026-10", nil)
+	d, err := st.Dashboard(ctx, spaceID, "2026-10", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +144,7 @@ func TestDashboardBuildsSummaryCategoriesAndBudgets(t *testing.T) {
 		t.Fatalf("want 4 recent rows, got %d", len(d.Recent))
 	}
 
-	returns, err := st.CreateLabel(ctx, "Returns")
+	returns, err := st.CreateLabel(ctx, spaceID, "Returns")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +157,7 @@ func TestDashboardBuildsSummaryCategoriesAndBudgets(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	d2, err := st.Dashboard(ctx, "2026-11", nil)
+	d2, err := st.Dashboard(ctx, spaceID, "2026-11", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,6 +180,7 @@ func TestDashboardSplitsStatementPeriodByMonth(t *testing.T) {
 	st := newStore(t)
 	ctx := context.Background()
 	acct := mustAccount(t, st, "Amex")
+	spaceID := acct.SpaceID
 	if _, err := st.CreateTransaction(ctx, domain.Transaction{
 		AccountID: acct.ID, PostedOn: "2026-09-15", AmountMinor: -15000,
 		Payee: "Store Sep",
@@ -190,14 +193,14 @@ func TestDashboardSplitsStatementPeriodByMonth(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	sep, err := st.Dashboard(ctx, "2026-09", nil)
+	sep, err := st.Dashboard(ctx, spaceID, "2026-09", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if sep.MoneyOut != 15000 || sep.TransactionCount != 1 || len(sep.Recent) != 1 || sep.Recent[0].Payee != "Store Sep" {
 		t.Fatalf("unexpected september dashboard: %+v", sep)
 	}
-	oct, err := st.Dashboard(ctx, "2026-10", nil)
+	oct, err := st.Dashboard(ctx, spaceID, "2026-10", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +213,7 @@ func TestDashboardAccountFilter(t *testing.T) {
 	st := newStore(t)
 	ctx := context.Background()
 	a1 := mustAccount(t, st, "Amex")
-	a2, err := st.CreateAccount(ctx, domain.Account{Name: "Visa", Type: domain.AccountCreditCard, Currency: "CAD", Format: domain.FormatAmexCA})
+	a2, err := st.CreateAccount(ctx, domain.Account{SpaceID: a1.SpaceID, Name: "Visa", Type: domain.AccountCreditCard, Currency: "CAD", Format: domain.FormatAmexCA})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +227,7 @@ func TestDashboardAccountFilter(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	d, err := st.Dashboard(ctx, "2026-10", &a1.ID)
+	d, err := st.Dashboard(ctx, a1.SpaceID, "2026-10", &a1.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +240,7 @@ func TestDashboardZeroBudgetStillCountsAsBudget(t *testing.T) {
 	st := newStore(t)
 	ctx := context.Background()
 	acct := mustAccount(t, st, "Amex")
-	food, err := st.CreateLabel(ctx, "Food")
+	food, err := st.CreateLabel(ctx, acct.SpaceID, "Food")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +253,7 @@ func TestDashboardZeroBudgetStillCountsAsBudget(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	d, err := st.Dashboard(ctx, "2026-10", nil)
+	d, err := st.Dashboard(ctx, acct.SpaceID, "2026-10", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +269,7 @@ func TestLatestDashboardMonth(t *testing.T) {
 	st := newStore(t)
 	ctx := context.Background()
 	a1 := mustAccount(t, st, "Amex")
-	a2, err := st.CreateAccount(ctx, domain.Account{Name: "Visa", Type: domain.AccountCreditCard, Currency: "CAD", Format: domain.FormatAmexCA})
+	a2, err := st.CreateAccount(ctx, domain.Account{SpaceID: a1.SpaceID, Name: "Visa", Type: domain.AccountCreditCard, Currency: "CAD", Format: domain.FormatAmexCA})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,14 +283,14 @@ func TestLatestDashboardMonth(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	month, err := st.LatestDashboardMonth(ctx, nil)
+	month, err := st.LatestDashboardMonth(ctx, a1.SpaceID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if month != "2026-10" {
 		t.Fatalf("want 2026-10, got %q", month)
 	}
-	month, err = st.LatestDashboardMonth(ctx, &a1.ID)
+	month, err = st.LatestDashboardMonth(ctx, a1.SpaceID, &a1.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +298,7 @@ func TestLatestDashboardMonth(t *testing.T) {
 		t.Fatalf("want 2026-08, got %q", month)
 	}
 	emptyStore := newStore(t)
-	month, err = emptyStore.LatestDashboardMonth(ctx, nil)
+	month, err = emptyStore.LatestDashboardMonth(ctx, testSpaceID(t, emptyStore), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

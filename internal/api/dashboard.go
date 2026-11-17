@@ -10,6 +10,10 @@ import (
 
 func (a *api) dashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	spaceID, ok := a.readSpace(w, r)
+	if !ok {
+		return
+	}
 	month := strings.TrimSpace(r.URL.Query().Get("month"))
 	var accountID *int64
 	if v := strings.TrimSpace(r.URL.Query().Get("account_id")); v != "" {
@@ -19,16 +23,25 @@ func (a *api) dashboard(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		accountID = &id
+		acctSpace, err := a.st.SpaceForAccount(ctx, id)
+		if err != nil {
+			writeError(w, domain.Invalid("account_id", "account does not exist"))
+			return
+		}
+		if acctSpace != spaceID {
+			writeError(w, domain.ErrNotFound)
+			return
+		}
 	}
 	if month == "" {
 		var err error
-		month, err = a.st.LatestDashboardMonth(ctx, accountID)
+		month, err = a.st.LatestDashboardMonth(ctx, spaceID, accountID)
 		if err != nil {
 			writeError(w, err)
 			return
 		}
 	}
-	d, err := a.st.Dashboard(ctx, month, accountID)
+	d, err := a.st.Dashboard(ctx, spaceID, month, accountID)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -37,7 +50,11 @@ func (a *api) dashboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) listBudgets(w http.ResponseWriter, r *http.Request) {
-	budgets, err := a.st.ListBudgets(r.Context())
+	spaceID, ok := a.readSpace(w, r)
+	if !ok {
+		return
+	}
+	budgets, err := a.st.ListBudgets(r.Context(), spaceID)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -53,6 +70,9 @@ func (a *api) setBudget(w http.ResponseWriter, r *http.Request) {
 	id, err := parseID(r)
 	if err != nil {
 		writeError(w, err)
+		return
+	}
+	if _, ok := a.checkLabelSpace(w, r, id); !ok {
 		return
 	}
 	var req budgetRequest
@@ -80,6 +100,9 @@ func (a *api) deleteBudget(w http.ResponseWriter, r *http.Request) {
 	id, err := parseID(r)
 	if err != nil {
 		writeError(w, err)
+		return
+	}
+	if _, ok := a.checkLabelSpace(w, r, id); !ok {
 		return
 	}
 	if err := a.st.DeleteBudget(r.Context(), id); err != nil {

@@ -7,12 +7,19 @@ import (
 	"github.com/muhan-alan-li/falcon/internal/domain"
 )
 
-func (s *Store) ListBudgets(ctx context.Context) ([]domain.Budget, error) {
-	rows, err := s.DB.QueryContext(ctx, `
+// ListBudgets returns the budgets of one space. A zero spaceID returns all.
+func (s *Store) ListBudgets(ctx context.Context, spaceID int64) ([]domain.Budget, error) {
+	query := `
 		SELECT b.label_id, l.name, b.amount_minor, b.updated_at
 		FROM budgets b
-		JOIN labels l ON l.id = b.label_id
-		ORDER BY l.name`)
+		JOIN labels l ON l.id = b.label_id`
+	args := []any{}
+	if spaceID > 0 {
+		query += ` WHERE l.space_id = ?`
+		args = append(args, spaceID)
+	}
+	query += ` ORDER BY l.name`
+	rows, err := s.DB.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, mapErr(err)
 	}

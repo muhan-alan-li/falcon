@@ -92,8 +92,13 @@ func (s *Store) CreateTransaction(ctx context.Context, t domain.Transaction) (do
 	}
 	t.Currency = account.Currency
 	if t.LabelID != nil {
-		if _, err := s.GetLabel(ctx, *t.LabelID); err != nil {
+		label, err := s.GetLabel(ctx, *t.LabelID)
+		if err != nil {
 			return domain.Transaction{}, domain.Invalid("label_id", "label does not exist")
+		}
+		if label.SpaceID != account.SpaceID {
+			return domain.Transaction{}, domain.Invalid("label_id",
+				"label is in another space")
 		}
 	}
 	now := parseNow().Format(timeLayout)
@@ -116,16 +121,22 @@ func (s *Store) CreateTransaction(ctx context.Context, t domain.Transaction) (do
 }
 
 func (s *Store) UpdateTransaction(ctx context.Context, id int64, p domain.TransactionPatch) (domain.Transaction, error) {
-	if _, err := s.GetTransaction(ctx, id); err != nil {
+	current, err := s.GetTransaction(ctx, id)
+	if err != nil {
+		return domain.Transaction{}, err
+	}
+	account, err := s.GetAccount(ctx, current.AccountID)
+	if err != nil {
 		return domain.Transaction{}, err
 	}
 	sets := []string{}
 	args := []any{}
 	if p.AccountID != nil {
-		account, err := s.GetAccount(ctx, *p.AccountID)
+		next, err := s.GetAccount(ctx, *p.AccountID)
 		if err != nil {
 			return domain.Transaction{}, domain.Invalid("account_id", "account does not exist")
 		}
+		account = next
 		sets = append(sets, "account_id = ?", "currency = ?")
 		args = append(args, account.ID, account.Currency)
 	}
@@ -169,8 +180,13 @@ func (s *Store) UpdateTransaction(ctx context.Context, id int64, p domain.Transa
 		args = append(args, *p.Memo)
 	}
 	if p.LabelID != nil {
-		if _, err := s.GetLabel(ctx, *p.LabelID); err != nil {
+		label, err := s.GetLabel(ctx, *p.LabelID)
+		if err != nil {
 			return domain.Transaction{}, domain.Invalid("label_id", "label does not exist")
+		}
+		if label.SpaceID != account.SpaceID {
+			return domain.Transaction{}, domain.Invalid("label_id",
+				"label is in another space")
 		}
 		sets = append(sets, "label_id = ?")
 		args = append(args, *p.LabelID)
@@ -185,7 +201,7 @@ func (s *Store) UpdateTransaction(ctx context.Context, id int64, p domain.Transa
 	sets = append(sets, "updated_at = ?")
 	args = append(args, parseNow().Format(timeLayout))
 	args = append(args, id)
-	_, err := s.DB.ExecContext(ctx,
+	_, err = s.DB.ExecContext(ctx,
 		`UPDATE transactions SET `+strings.Join(sets, ", ")+` WHERE id = ? AND deleted_at IS NULL`,
 		args...)
 	if err != nil {
@@ -280,6 +296,10 @@ func buildWhere(f domain.TransactionFilter) (string, []any) {
 	args := []any{}
 	if !f.IncludeDeleted {
 		clauses = append(clauses, "t.deleted_at IS NULL")
+	}
+	if f.SpaceID > 0 {
+		clauses = append(clauses, "EXISTS (SELECT 1 FROM accounts a2 WHERE a2.id = t.account_id AND a2.space_id = ?)")
+		args = append(args, f.SpaceID)
 	}
 	if f.AccountID != nil {
 		clauses = append(clauses, "t.account_id = ?")

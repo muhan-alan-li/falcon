@@ -58,6 +58,10 @@ func run(args []string) error {
 		return runVersion(rest)
 	case "account":
 		return runAccount(cfg, rest)
+	case "space":
+		return runSpace(cfg, rest)
+	case "seed":
+		return runSeed(cfg, rest)
 	case "import":
 		return runImport(cfg, rest)
 	case "backup":
@@ -77,6 +81,8 @@ commands:
   migrate   apply database migrations
   serve     start the HTTP server
   account   manage accounts
+  space     list spaces
+  seed      apply a local SQL seed file
   import    import or list statements
   backup    write a database backup
   export    export transactions as CSV
@@ -130,6 +136,7 @@ func runServe(cfg config.Config, args []string) error {
 	cfTeam := fs.String("cf-team", "", "Cloudflare Access team domain, for example example.cloudflareaccess.com")
 	cfAud := fs.String("cf-aud", "", "Cloudflare Access application audience tag")
 	devTrust := fs.Bool("dev-trust-local", false, "trust requests with no Access token (development only)")
+	devUser := fs.String("dev-user", "", "email of the development user")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -141,6 +148,9 @@ func runServe(cfg config.Config, args []string) error {
 	}
 	if !*devTrust {
 		*devTrust = cfg.DevTrustLocal
+	}
+	if *devUser == "" {
+		*devUser = cfg.DevUserEmail
 	}
 	var verifier *access.Verifier
 	if *cfTeam != "" && *cfAud != "" {
@@ -160,7 +170,7 @@ func runServe(cfg config.Config, args []string) error {
 		return err
 	}
 	root := http.NewServeMux()
-	root.Handle("/api/v1/", api.New(st))
+	root.Handle("/api/v1/", api.New(st, api.Options{DevUserEmail: *devUser}))
 	root.Handle("/", web.New())
 	handler := httpx.SameOriginGuard(root)
 	if verifier != nil {
@@ -215,6 +225,7 @@ func runAccountAdd(cfg config.Config, args []string) error {
 	typ := fs.String("type", "", "account type")
 	currency := fs.String("currency", "", "currency")
 	format := fs.String("format", "", "statement format id")
+	spaceName := fs.String("space", "", "space name")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -226,7 +237,15 @@ func runAccountAdd(cfg config.Config, args []string) error {
 	if err := st.Migrate(context.Background()); err != nil {
 		return err
 	}
+	if *spaceName == "" {
+		return fmt.Errorf("--space is required; run \"budget space list\" to see the spaces")
+	}
+	space, err := st.FindSpaceByName(context.Background(), *spaceName)
+	if err != nil {
+		return fmt.Errorf("space %q: %w", *spaceName, err)
+	}
 	a, err := st.CreateAccount(context.Background(), domain.Account{
+		SpaceID:  space.ID,
 		Name:     *name,
 		Type:     domain.AccountType(*typ),
 		Currency: *currency,
@@ -240,7 +259,10 @@ func runAccountAdd(cfg config.Config, args []string) error {
 }
 
 func runAccountList(cfg config.Config, args []string) error {
-	if err := checkNoArgs("account list", args); err != nil {
+	fs := flag.NewFlagSet("account list", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	spaceName := fs.String("space", "", "space name; empty lists every space")
+	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	st, err := openStore(cfg)
@@ -251,7 +273,15 @@ func runAccountList(cfg config.Config, args []string) error {
 	if err := st.Migrate(context.Background()); err != nil {
 		return err
 	}
-	accounts, err := st.ListAccounts(context.Background())
+	var spaceID int64
+	if *spaceName != "" {
+		space, err := st.FindSpaceByName(context.Background(), *spaceName)
+		if err != nil {
+			return fmt.Errorf("space %q: %w", *spaceName, err)
+		}
+		spaceID = space.ID
+	}
+	accounts, err := st.ListAccounts(context.Background(), spaceID)
 	if err != nil {
 		return err
 	}
@@ -259,12 +289,108 @@ func runAccountList(cfg config.Config, args []string) error {
 		fmt.Println("no accounts")
 		return nil
 	}
+	spaces, err := st.ListAllSpaces(context.Background())
+	if err != nil {
+		return err
+	}
+	names := map[int64]string{}
+	for _, sp := range spaces {
+		names[sp.ID] = sp.Name
+	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tNAME\tTYPE\tCURRENCY")
+	fmt.Fprintln(tw, "ID\tSPACE\tNAME\tTYPE\tCURRENCY")
 	for _, a := range accounts {
-		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\n", a.ID, a.Name, a.Type, a.Currency)
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n",
+			a.ID, names[a.SpaceID], a.Name, a.Type, a.Currency)
 	}
 	return tw.Flush()
+}
+
+func runSpace(cfg config.Config, args []string) error {
+	if len(args) == 0 || args[0] != "list" {
+		return fmt.Errorf("usage: budget space list")
+	}
+	if err := checkNoArgs("space list", args[1:]); err != nil {
+		return err
+	}
+	st, err := openStore(cfg)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	if err := st.Migrate(context.Background()); err != nil {
+		return err
+	}
+	spaces, err := st.ListAllSpaces(context.Background())
+	if err != nil {
+		return err
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\tKIND\tNAME")
+	for _, sp := range spaces {
+		fmt.Fprintf(tw, "%d\t%s\t%s\n", sp.ID, sp.Kind, sp.Name)
+	}
+	return tw.Flush()
+}
+
+func runSeed(cfg config.Config, args []string) error {
+	fs := flag.NewFlagSet("seed", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	file := fs.String("file", "", "SQL seed file to apply")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *file == "" {
+		return fmt.Errorf("--file is required")
+	}
+	body, err := os.ReadFile(*file)
+	if err != nil {
+		return err
+	}
+	st, err := openStore(cfg)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	ctx := context.Background()
+	// A database with the pre-space schema needs the seed before the
+	// migration. The migration moves the existing accounts to space 1,
+	// the first personal space of the seed.
+	seeded := false
+	if hasTable(st, "accounts") && !hasColumn(st, "accounts", "space_id") {
+		if err := st.ApplyScript(ctx, string(body)); err != nil {
+			return fmt.Errorf("seed %s: %w", *file, err)
+		}
+		seeded = true
+	}
+	if err := st.Migrate(ctx); err != nil {
+		return err
+	}
+	if !seeded {
+		if err := st.ApplyScript(ctx, string(body)); err != nil {
+			return fmt.Errorf("seed %s: %w", *file, err)
+		}
+	}
+	fmt.Printf("seed applied from %s\n", *file)
+	return nil
+}
+
+// hasTable reports whether the database has one table.
+func hasTable(st *db.Store, name string) bool {
+	var count int
+	err := st.DB.QueryRow(
+		`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`,
+		name).Scan(&count)
+	return err == nil && count > 0
+}
+
+// hasColumn reports whether one table has one column.
+func hasColumn(st *db.Store, table, column string) bool {
+	var count int
+	err := st.DB.QueryRow(
+		`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`,
+		table, column).Scan(&count)
+	return err == nil && count > 0
 }
 
 func runImport(cfg config.Config, args []string) error {
@@ -281,6 +407,7 @@ func runImportFile(cfg config.Config, args []string) error {
 	account := fs.String("account", "", "account name")
 	periodStart := fs.String("period-start", "", "period start date")
 	periodEnd := fs.String("period-end", "", "period end date")
+	spaceName := fs.String("space", "", "space name; empty searches every space")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -299,9 +426,18 @@ func runImportFile(cfg config.Config, args []string) error {
 	if err := st.Migrate(context.Background()); err != nil {
 		return err
 	}
+	var spaceID int64
+	if *spaceName != "" {
+		space, err := st.FindSpaceByName(context.Background(), *spaceName)
+		if err != nil {
+			return fmt.Errorf("space %q: %w", *spaceName, err)
+		}
+		spaceID = space.ID
+	}
 	res, err := importer.Run(context.Background(), st, cfg, importer.Options{
 		FilePath:    *file,
 		AccountName: *account,
+		SpaceID:     spaceID,
 		PeriodStart: startPtr,
 		PeriodEnd:   endPtr,
 	})
@@ -317,7 +453,10 @@ func runImportFile(cfg config.Config, args []string) error {
 }
 
 func runImportList(cfg config.Config, args []string) error {
-	if err := checkNoArgs("import list", args); err != nil {
+	fs := flag.NewFlagSet("import list", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	spaceName := fs.String("space", "", "space name; empty lists every space")
+	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	st, err := openStore(cfg)
@@ -328,7 +467,15 @@ func runImportList(cfg config.Config, args []string) error {
 	if err := st.Migrate(context.Background()); err != nil {
 		return err
 	}
-	imports, err := st.ListImports(context.Background())
+	var spaceID int64
+	if *spaceName != "" {
+		space, err := st.FindSpaceByName(context.Background(), *spaceName)
+		if err != nil {
+			return fmt.Errorf("space %q: %w", *spaceName, err)
+		}
+		spaceID = space.ID
+	}
+	imports, err := st.ListImports(context.Background(), spaceID)
 	if err != nil {
 		return err
 	}
@@ -396,6 +543,7 @@ func runExport(cfg config.Config, args []string) error {
 	fs.SetOutput(io.Discard)
 	out := fs.String("out", "-", "output file or - for stdout")
 	includeDeleted := fs.Bool("include-deleted", false, "include deleted transactions")
+	spaceName := fs.String("space", "", "space name; empty exports every space")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -407,7 +555,16 @@ func runExport(cfg config.Config, args []string) error {
 	if err := st.Migrate(context.Background()); err != nil {
 		return err
 	}
+	var spaceID int64
+	if *spaceName != "" {
+		space, err := st.FindSpaceByName(context.Background(), *spaceName)
+		if err != nil {
+			return fmt.Errorf("space %q: %w", *spaceName, err)
+		}
+		spaceID = space.ID
+	}
 	page, err := st.ListTransactions(context.Background(), domain.TransactionFilter{
+		SpaceID:        spaceID,
 		Limit:          0,
 		IncludeDeleted: *includeDeleted,
 	})

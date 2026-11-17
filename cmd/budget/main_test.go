@@ -11,8 +11,38 @@ import (
 	"testing"
 
 	"github.com/muhan-alan-li/falcon/internal/config"
+	"github.com/muhan-alan-li/falcon/internal/db"
 	"github.com/muhan-alan-li/falcon/internal/domain"
 )
+
+// testSeed creates the test users and spaces. The migration has no seed data.
+const testSeed = `
+INSERT INTO users (id, name, created_at) VALUES
+    (1, 'Alex', '2026-01-01T00:00:00Z'),
+    (2, 'Sam', '2026-01-01T00:00:00Z');
+INSERT INTO user_emails (email, user_id, created_at) VALUES
+    ('alex.work@example.com', 1, '2026-01-01T00:00:00Z'),
+    ('alex.other@example.com', 1, '2026-01-01T00:00:00Z'),
+    ('sam@example.com', 2, '2026-01-01T00:00:00Z');
+INSERT INTO spaces (id, kind, name, created_at) VALUES
+    (1, 'personal', 'Alex', '2026-01-01T00:00:00Z'),
+    (2, 'personal', 'Sam', '2026-01-01T00:00:00Z'),
+    (3, 'shared', 'Shared', '2026-01-01T00:00:00Z');
+INSERT INTO space_members (space_id, user_id) VALUES
+    (1, 1), (3, 1), (2, 2), (3, 2);
+`
+
+func seedSpaces(t *testing.T, dir string) {
+	t.Helper()
+	st, err := db.Open(filepath.Join(dir, "budget.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.ApplyScript(context.Background(), testSeed); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func runWithDataDir(t *testing.T, dir string, args ...string) error {
 	t.Helper()
@@ -58,8 +88,9 @@ func TestAccountAddAndList(t *testing.T) {
 	if _, err := captureStdout(t, func() error { return runWithDataDir(t, dir, "migrate") }); err != nil {
 		t.Fatal(err)
 	}
+	seedSpaces(t, dir)
 	if _, err := captureStdout(t, func() error {
-		return runWithDataDir(t, dir, "account", "add", "--name", "Amex", "--type", "credit_card", "--currency", "CAD", "--format", "amex_ca")
+		return runWithDataDir(t, dir, "account", "add", "--space", "Alex", "--name", "Amex", "--type", "credit_card", "--currency", "CAD", "--format", "amex_ca")
 	}); err != nil {
 		t.Fatalf("account add: %v", err)
 	}
@@ -79,13 +110,14 @@ func TestDuplicateAccountReturnsError(t *testing.T) {
 	if _, err := captureStdout(t, func() error { return runWithDataDir(t, dir, "migrate") }); err != nil {
 		t.Fatal(err)
 	}
+	seedSpaces(t, dir)
 	if _, err := captureStdout(t, func() error {
-		return runWithDataDir(t, dir, "account", "add", "--name", "Amex", "--type", "credit_card", "--currency", "CAD", "--format", "amex_ca")
+		return runWithDataDir(t, dir, "account", "add", "--space", "Alex", "--name", "Amex", "--type", "credit_card", "--currency", "CAD", "--format", "amex_ca")
 	}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := captureStdout(t, func() error {
-		return runWithDataDir(t, dir, "account", "add", "--name", "Amex", "--type", "credit_card", "--currency", "CAD", "--format", "amex_ca")
+		return runWithDataDir(t, dir, "account", "add", "--space", "Alex", "--name", "Amex", "--type", "credit_card", "--currency", "CAD", "--format", "amex_ca")
 	})
 	if err == nil {
 		t.Fatal("expected error for duplicate account")
@@ -124,7 +156,7 @@ func addTestTransaction(t *testing.T, dir string) {
 	if err := st.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	accts, err := st.ListAccounts(ctx)
+	accts, err := st.ListAccounts(ctx, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,8 +180,9 @@ func TestExportWritesHeaderAndTransaction(t *testing.T) {
 	if _, err := captureStdout(t, func() error { return runWithDataDir(t, dir, "migrate") }); err != nil {
 		t.Fatal(err)
 	}
+	seedSpaces(t, dir)
 	if _, err := captureStdout(t, func() error {
-		return runWithDataDir(t, dir, "account", "add", "--name", "Amex", "--type", "credit_card", "--currency", "CAD", "--format", "amex_ca")
+		return runWithDataDir(t, dir, "account", "add", "--space", "Alex", "--name", "Amex", "--type", "credit_card", "--currency", "CAD", "--format", "amex_ca")
 	}); err != nil {
 		t.Fatal(err)
 	}

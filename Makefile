@@ -28,15 +28,21 @@ HOSTED_ADDR ?= 127.0.0.1:$(TAILNET_PORT)
 
 # Account, import, export, and backup settings.
 ACCOUNT ?= Amex
+SPACE ?= Alex
 TYPE ?= credit_card
 CURRENCY ?= CAD
+FORMAT ?= amex_ca
 FILE ?= activity.csv
 PERIOD_START ?=
 PERIOD_END ?=
 OUT ?= transactions.csv
 BACKUP_OUT ?=
+SEED_FILE ?= db/seeds/local.sql
 
-.PHONY: help web-install web-build web-typecheck web-test build test vet bench migrate serve dev-client dev-api deploy relaunch restart start stop status logs open tailnet health account import import-list export backup clean
+# Machine-specific overrides. Git does not track make.local.
+-include make.local
+
+.PHONY: help web-install web-build web-typecheck web-test build test vet bench migrate serve dev-client dev-api deploy relaunch restart start stop status logs open tailnet health account import import-list export backup seed clean
 
 .DEFAULT_GOAL := help
 
@@ -55,9 +61,10 @@ help:
 	@echo "  make tailnet    Deploy and print the URLs"
 	@echo "  make health     Check the local health endpoint"
 	@echo "  make migrate    Apply database migrations"
+	@echo "  make seed       Apply the local seed file SEED_FILE"
 	@echo ""
 	@echo "Data commands:"
-	@echo "  make account    Create an account"
+	@echo "  make account    Create an account in SPACE"
 	@echo "  make import     Import one CSV file"
 	@echo "  make import-list  List imports"
 	@echo "  make export     Export transactions to CSV"
@@ -103,6 +110,13 @@ bench:
 
 migrate: build
 	./$(BIN) --data-dir $(DATA_DIR) migrate
+
+seed: build
+	@if [ ! -f "$(SEED_FILE)" ]; then \
+		echo "Copy db/seeds/local.example.sql to $(SEED_FILE) and fill in the values first."; \
+		exit 1; \
+	fi
+	./$(BIN) --data-dir $(DATA_DIR) seed --file "$(SEED_FILE)"
 
 serve: build
 	./$(BIN) --data-dir $(DATA_DIR) migrate
@@ -248,7 +262,8 @@ tailnet: deploy
 
 account: build
 	./$(BIN) --data-dir $(DATA_DIR) account add \
-		--name "$(ACCOUNT)" --type "$(TYPE)" --currency "$(CURRENCY)"
+		--space "$(SPACE)" --name "$(ACCOUNT)" --type "$(TYPE)" \
+		--currency "$(CURRENCY)" --format "$(FORMAT)"
 
 import: build
 	@if [ ! -f "$(FILE)" ]; then \
@@ -256,7 +271,7 @@ import: build
 		exit 1; \
 	fi
 	./$(BIN) --data-dir $(DATA_DIR) import \
-		--file "$(FILE)" --account "$(ACCOUNT)" \
+		--space "$(SPACE)" --file "$(FILE)" --account "$(ACCOUNT)" \
 		$(if $(strip $(PERIOD_START)),--period-start "$(PERIOD_START)") \
 		$(if $(strip $(PERIOD_END)),--period-end "$(PERIOD_END)")
 

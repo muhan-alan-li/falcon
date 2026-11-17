@@ -41,9 +41,16 @@ func (s *Store) GetImport(ctx context.Context, id int64) (domain.Import, error) 
 		`SELECT `+importColumns+` FROM imports WHERE id = ?`, id))
 }
 
-func (s *Store) ListImports(ctx context.Context) ([]domain.Import, error) {
-	rows, err := s.DB.QueryContext(ctx,
-		`SELECT `+importColumns+` FROM imports ORDER BY imported_at DESC, id DESC`)
+// ListImports returns the imports of one space. A zero spaceID returns all.
+func (s *Store) ListImports(ctx context.Context, spaceID int64) ([]domain.Import, error) {
+	query := `SELECT ` + importColumns + ` FROM imports`
+	args := []any{}
+	if spaceID > 0 {
+		query += ` WHERE account_id IN (SELECT id FROM accounts WHERE space_id = ?)`
+		args = append(args, spaceID)
+	}
+	query += ` ORDER BY imported_at DESC, id DESC`
+	rows, err := s.DB.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, mapErr(err)
 	}

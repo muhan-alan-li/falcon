@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -50,6 +51,9 @@ func Open(path string) (*Store, error) {
 func (s *Store) Close() error { return s.DB.Close() }
 
 // Migrate applies every unapplied migration in name order.
+// It turns foreign key enforcement off while a migration runs, because a
+// migration can rebuild a table. It checks every reference after each
+// migration and returns an error on a broken reference.
 func (s *Store) Migrate(ctx context.Context) error {
 	_, err := s.DB.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version TEXT PRIMARY KEY,
@@ -58,6 +62,12 @@ func (s *Store) Migrate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if _, err := s.DB.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+		return err
+	}
+	defer func() {
+		_, _ = s.DB.ExecContext(ctx, `PRAGMA foreign_keys = ON`)
+	}()
 	entries, err := fs.ReadDir(migrations.FS, ".")
 	if err != nil {
 		return err
@@ -91,6 +101,10 @@ func (s *Store) Migrate(ctx context.Context) error {
 			tx.Rollback()
 			return fmt.Errorf("migration %s: %w", name, err)
 		}
+		if err := checkForeignKeys(ctx, tx); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("migration %s: %w", name, err)
+		}
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`,
 			name, Now()); err != nil {
@@ -104,8 +118,42 @@ func (s *Store) Migrate(ctx context.Context) error {
 	return nil
 }
 
+// ApplyScript runs one SQL script with several statements in one transaction.
+// It runs the script after the migrations. A semicolon inside a string value
+// ends a statement, so a seed script must not use one inside a string.
+func (s *Store) ApplyScript(ctx context.Context, script string) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return mapErr(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, script); err != nil {
+		return mapErr(err)
+	}
+	if err := checkForeignKeys(ctx, tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return mapErr(err)
+	}
+	return nil
+}
+
 // Now returns the stored timestamp format.
 func Now() string { return time.Now().UTC().Format(time.RFC3339) }
+
+// checkForeignKeys reports a row that points to a missing parent row.
+func checkForeignKeys(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	if rows.Next() {
+		return errors.New("a row has a broken foreign key reference")
+	}
+	return rows.Err()
+}
 
 func parseTime(s string) (time.Time, error) {
 	return time.Parse(time.RFC3339, s)

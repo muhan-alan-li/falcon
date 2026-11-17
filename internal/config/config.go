@@ -21,6 +21,10 @@ type Config struct {
 
 	// DevTrustLocal lets a request with no Access token pass. Development only.
 	DevTrustLocal bool
+
+	// DevUserEmail is the user for a request with no Access token.
+	// Development only. The value comes from BUDGET_DEV_USER.
+	DevUserEmail string
 }
 
 // Load reads the configuration from the environment.
@@ -31,6 +35,7 @@ func Load() Config {
 		AccessTeamDomain: os.Getenv("BUDGET_ACCESS_TEAM_DOMAIN"),
 		AccessAudience:   os.Getenv("BUDGET_ACCESS_AUDIENCE"),
 		DevTrustLocal:    envBool("BUDGET_DEV_TRUST_LOCAL"),
+		DevUserEmail:     os.Getenv("BUDGET_DEV_USER"),
 	}
 }
 

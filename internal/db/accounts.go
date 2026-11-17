@@ -7,13 +7,20 @@ import (
 )
 
 func (s *Store) CreateAccount(ctx context.Context, a domain.Account) (domain.Account, error) {
+	if a.SpaceID <= 0 {
+		return domain.Account{}, domain.Invalid("space_id", "space is required")
+	}
+	if _, err := s.GetSpaceByID(ctx, a.SpaceID); err != nil {
+		return domain.Account{}, domain.Invalid("space_id", "space does not exist")
+	}
 	if err := domain.ValidateAccount(&a); err != nil {
 		return domain.Account{}, err
 	}
 	a.CreatedAt = parseNow()
 	res, err := s.DB.ExecContext(ctx,
-		`INSERT INTO accounts (name, type, currency, format, created_at) VALUES (?, ?, ?, ?, ?)`,
-		a.Name, string(a.Type), a.Currency, a.Format, a.CreatedAt.UTC().Format(timeLayout))
+		`INSERT INTO accounts (space_id, name, type, currency, format, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		a.SpaceID, a.Name, string(a.Type), a.Currency, a.Format, a.CreatedAt.UTC().Format(timeLayout))
 	if err != nil {
 		return domain.Account{}, mapErr(err)
 	}
@@ -26,18 +33,55 @@ func (s *Store) CreateAccount(ctx context.Context, a domain.Account) (domain.Acc
 
 func (s *Store) GetAccount(ctx context.Context, id int64) (domain.Account, error) {
 	return scanAccount(s.DB.QueryRowContext(ctx,
-		`SELECT id, name, type, currency, format, created_at FROM accounts WHERE id = ?`, id))
+		`SELECT id, space_id, name, type, currency, format, created_at
+		 FROM accounts WHERE id = ?`, id))
 }
 
-func (s *Store) GetAccountByName(ctx context.Context, name string) (domain.Account, error) {
-	return scanAccount(s.DB.QueryRowContext(ctx,
-		`SELECT id, name, type, currency, format, created_at FROM accounts WHERE name = ?`,
-		name))
+// GetAccountByName returns one account by name in one space.
+// A zero spaceID searches every space and fails on a duplicate name.
+func (s *Store) GetAccountByName(ctx context.Context, spaceID int64, name string) (domain.Account, error) {
+	query := `SELECT id, space_id, name, type, currency, format, created_at
+		FROM accounts WHERE name = ?`
+	args := []any{name}
+	if spaceID > 0 {
+		query += ` AND space_id = ?`
+		args = append(args, spaceID)
+	}
+	rows, err := s.DB.QueryContext(ctx, query+` ORDER BY id`, args...)
+	if err != nil {
+		return domain.Account{}, mapErr(err)
+	}
+	defer rows.Close()
+	out := []domain.Account{}
+	for rows.Next() {
+		a, err := scanAccount(rows)
+		if err != nil {
+			return domain.Account{}, err
+		}
+		out = append(out, a)
+	}
+	if err := rows.Err(); err != nil {
+		return domain.Account{}, mapErr(err)
+	}
+	if len(out) == 0 {
+		return domain.Account{}, domain.ErrNotFound
+	}
+	if len(out) > 1 {
+		return domain.Account{}, domain.Invalid("account",
+			"the account name exists in more than one space; set the space")
+	}
+	return out[0], nil
 }
 
-func (s *Store) ListAccounts(ctx context.Context) ([]domain.Account, error) {
-	rows, err := s.DB.QueryContext(ctx,
-		`SELECT id, name, type, currency, format, created_at FROM accounts ORDER BY name`)
+// ListAccounts returns the accounts of one space. A zero spaceID returns all.
+func (s *Store) ListAccounts(ctx context.Context, spaceID int64) ([]domain.Account, error) {
+	query := `SELECT id, space_id, name, type, currency, format, created_at FROM accounts`
+	args := []any{}
+	if spaceID > 0 {
+		query += ` WHERE space_id = ?`
+		args = append(args, spaceID)
+	}
+	rows, err := s.DB.QueryContext(ctx, query+` ORDER BY name`, args...)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -63,7 +107,7 @@ func scanAccount(row rowScanner) (domain.Account, error) {
 		typ     string
 		created string
 	)
-	err := row.Scan(&a.ID, &a.Name, &typ, &a.Currency, &a.Format, &created)
+	err := row.Scan(&a.ID, &a.SpaceID, &a.Name, &typ, &a.Currency, &a.Format, &created)
 	if err != nil {
 		return domain.Account{}, mapErr(err)
 	}

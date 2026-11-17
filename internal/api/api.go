@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/muhan-alan-li/falcon/internal/access"
 	"github.com/muhan-alan-li/falcon/internal/config"
 	"github.com/muhan-alan-li/falcon/internal/db"
 	"github.com/muhan-alan-li/falcon/internal/domain"
@@ -19,16 +21,28 @@ import (
 
 const maxUploadBytes = 64 << 20
 
-type api struct {
-	st *db.Store
+// Options configures the API handler.
+type Options struct {
+	// DevUserEmail is the user for a request with no Cloudflare Access token.
+	// The server uses it for local development only.
+	DevUserEmail string
 }
 
+type api struct {
+	st           *db.Store
+	devUserEmail string
+}
+
+type userKey struct{}
+
 // New returns the API handler. It serves paths that start with /api/v1.
-func New(st *db.Store) http.Handler {
-	a := &api{st: st}
+func New(st *db.Store, opts Options) http.Handler {
+	a := &api{st: st, devUserEmail: opts.DevUserEmail}
 	r := chi.NewRouter()
+	r.Use(a.withUser)
 
 	r.Get("/api/v1/health", a.health)
+	r.Get("/api/v1/auth/me", a.me)
 
 	r.Get("/api/v1/accounts", a.listAccounts)
 	r.Post("/api/v1/accounts", a.createAccount)
@@ -60,6 +74,139 @@ func New(st *db.Store) http.Handler {
 
 func (a *api) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// withUser resolves the caller identity and stores the user in the context.
+// It uses the verified Cloudflare Access email. When the request has no token,
+// it uses the development user.
+func (a *api) withUser(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		email := ""
+		if id, ok := access.FromContext(r.Context()); ok {
+			email = id.Email
+		}
+		if email == "" {
+			email = a.devUserEmail
+		}
+		if email == "" {
+			writeErrorCode(w, http.StatusUnauthorized, "unauthorized",
+				"sign in through Cloudflare Access to use this app")
+			return
+		}
+		user, err := a.st.EnsureUser(r.Context(), email)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		ctx := context.WithValue(r.Context(), userKey{}, user)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func userFrom(r *http.Request) (domain.User, bool) {
+	u, ok := r.Context().Value(userKey{}).(domain.User)
+	return u, ok
+}
+
+func (a *api) me(w http.ResponseWriter, r *http.Request) {
+	user, ok := userFrom(r)
+	if !ok {
+		writeErrorCode(w, http.StatusUnauthorized, "unauthorized", "no user in the request")
+		return
+	}
+	spaces, err := a.st.ListSpaces(r.Context(), user.ID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, domain.Session{User: user, Spaces: spaces})
+}
+
+// readSpace returns the space of a read request. A request with no space_id
+// uses the personal space of the caller. A foreign space returns not found.
+func (a *api) readSpace(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	user, ok := userFrom(r)
+	if !ok {
+		writeErrorCode(w, http.StatusUnauthorized, "unauthorized", "no user in the request")
+		return 0, false
+	}
+	raw := strings.TrimSpace(r.URL.Query().Get("space_id"))
+	if raw == "" {
+		space, err := a.st.PersonalSpace(r.Context(), user.ID)
+		if err != nil {
+			writeError(w, err)
+			return 0, false
+		}
+		return space.ID, true
+	}
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, domain.Invalid("space_id", "invalid value"))
+		return 0, false
+	}
+	return a.checkSpace(w, r, user, id)
+}
+
+// bodySpace returns the space of a mutation. A zero spaceID uses the
+// personal space of the caller.
+func (a *api) bodySpace(w http.ResponseWriter, r *http.Request, spaceID int64) (int64, bool) {
+	user, ok := userFrom(r)
+	if !ok {
+		writeErrorCode(w, http.StatusUnauthorized, "unauthorized", "no user in the request")
+		return 0, false
+	}
+	if spaceID <= 0 {
+		space, err := a.st.PersonalSpace(r.Context(), user.ID)
+		if err != nil {
+			writeError(w, err)
+			return 0, false
+		}
+		return space.ID, true
+	}
+	return a.checkSpace(w, r, user, spaceID)
+}
+
+func (a *api) checkSpace(w http.ResponseWriter, r *http.Request, user domain.User, spaceID int64) (int64, bool) {
+	if _, err := a.st.GetSpace(r.Context(), user.ID, spaceID); err != nil {
+		writeError(w, err)
+		return 0, false
+	}
+	return spaceID, true
+}
+
+// checkAccountSpace verifies that the caller can access the account space.
+func (a *api) checkAccountSpace(w http.ResponseWriter, r *http.Request, accountID int64) (int64, bool) {
+	spaceID, err := a.st.SpaceForAccount(r.Context(), accountID)
+	if err != nil {
+		writeError(w, err)
+		return 0, false
+	}
+	return a.checkSpace(w, r, mustUser(r), spaceID)
+}
+
+// checkLabelSpace verifies that the caller can access the label space.
+func (a *api) checkLabelSpace(w http.ResponseWriter, r *http.Request, labelID int64) (int64, bool) {
+	spaceID, err := a.st.SpaceForLabel(r.Context(), labelID)
+	if err != nil {
+		writeError(w, err)
+		return 0, false
+	}
+	return a.checkSpace(w, r, mustUser(r), spaceID)
+}
+
+// checkTransactionSpace verifies that the caller can access the transaction space.
+func (a *api) checkTransactionSpace(w http.ResponseWriter, r *http.Request, transactionID int64) (int64, bool) {
+	spaceID, err := a.st.SpaceForTransaction(r.Context(), transactionID)
+	if err != nil {
+		writeError(w, err)
+		return 0, false
+	}
+	return a.checkSpace(w, r, mustUser(r), spaceID)
+}
+
+func mustUser(r *http.Request) domain.User {
+	u, _ := userFrom(r)
+	return u
 }
 
 type errorBody struct {
@@ -127,6 +274,7 @@ func parseID(r *http.Request) (int64, error) {
 // Accounts
 
 type accountRequest struct {
+	SpaceID  int64  `json:"space_id"`
 	Name     string `json:"name"`
 	Type     string `json:"type"`
 	Currency string `json:"currency"`
@@ -134,7 +282,11 @@ type accountRequest struct {
 }
 
 func (a *api) listAccounts(w http.ResponseWriter, r *http.Request) {
-	accts, err := a.st.ListAccounts(r.Context())
+	spaceID, ok := a.readSpace(w, r)
+	if !ok {
+		return
+	}
+	accts, err := a.st.ListAccounts(r.Context(), spaceID)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -148,7 +300,12 @@ func (a *api) createAccount(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	spaceID, ok := a.bodySpace(w, r, req.SpaceID)
+	if !ok {
+		return
+	}
 	acct, err := a.st.CreateAccount(r.Context(), domain.Account{
+		SpaceID:  spaceID,
 		Name:     req.Name,
 		Type:     domain.AccountType(req.Type),
 		Currency: req.Currency,
@@ -164,11 +321,16 @@ func (a *api) createAccount(w http.ResponseWriter, r *http.Request) {
 // Labels
 
 type labelRequest struct {
-	Name string `json:"name"`
+	SpaceID int64  `json:"space_id"`
+	Name    string `json:"name"`
 }
 
 func (a *api) listLabels(w http.ResponseWriter, r *http.Request) {
-	labels, err := a.st.ListLabels(r.Context())
+	spaceID, ok := a.readSpace(w, r)
+	if !ok {
+		return
+	}
+	labels, err := a.st.ListLabels(r.Context(), spaceID)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -182,7 +344,11 @@ func (a *api) createLabel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	label, err := a.st.CreateLabel(r.Context(), req.Name)
+	spaceID, ok := a.bodySpace(w, r, req.SpaceID)
+	if !ok {
+		return
+	}
+	label, err := a.st.CreateLabel(r.Context(), spaceID, req.Name)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -194,6 +360,9 @@ func (a *api) renameLabel(w http.ResponseWriter, r *http.Request) {
 	id, err := parseID(r)
 	if err != nil {
 		writeError(w, err)
+		return
+	}
+	if _, ok := a.checkLabelSpace(w, r, id); !ok {
 		return
 	}
 	var req labelRequest
@@ -213,6 +382,9 @@ func (a *api) deleteLabel(w http.ResponseWriter, r *http.Request) {
 	id, err := parseID(r)
 	if err != nil {
 		writeError(w, err)
+		return
+	}
+	if _, ok := a.checkLabelSpace(w, r, id); !ok {
 		return
 	}
 	if err := a.st.DeleteLabel(r.Context(), id); err != nil {
@@ -244,6 +416,9 @@ func (a *api) createTransaction(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.AccountID == 0 {
 		writeError(w, domain.Invalid("account_id", "account_id is required"))
+		return
+	}
+	if _, ok := a.checkAccountSpace(w, r, req.AccountID); !ok {
 		return
 	}
 	account, err := a.st.GetAccount(r.Context(), req.AccountID)
@@ -279,6 +454,9 @@ func (a *api) getTransaction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	if _, ok := a.checkTransactionSpace(w, r, id); !ok {
+		return
+	}
 	t, err := a.st.GetTransaction(r.Context(), id)
 	if err != nil {
 		writeError(w, err)
@@ -291,6 +469,9 @@ func (a *api) patchTransaction(w http.ResponseWriter, r *http.Request) {
 	id, err := parseID(r)
 	if err != nil {
 		writeError(w, err)
+		return
+	}
+	if _, ok := a.checkTransactionSpace(w, r, id); !ok {
 		return
 	}
 	raw, err := io.ReadAll(r.Body)
@@ -390,6 +571,9 @@ func (a *api) deleteTransaction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	if _, ok := a.checkTransactionSpace(w, r, id); !ok {
+		return
+	}
 	if err := a.st.SoftDeleteTransaction(r.Context(), id); err != nil {
 		writeError(w, err)
 		return
@@ -406,6 +590,11 @@ func (a *api) bulkDeleteTransactions(w http.ResponseWriter, r *http.Request) {
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, err)
 		return
+	}
+	for _, id := range req.IDs {
+		if _, ok := a.checkTransactionSpace(w, r, id); !ok {
+			return
+		}
 	}
 	n, err := a.st.SoftDeleteTransactions(r.Context(), req.IDs)
 	if err != nil {
@@ -477,6 +666,11 @@ func (a *api) listTransactions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	spaceID, ok := a.readSpace(w, r)
+	if !ok {
+		return
+	}
+	f.SpaceID = spaceID
 	page, err := a.st.ListTransactions(r.Context(), f)
 	if err != nil {
 		writeError(w, err)
@@ -491,6 +685,11 @@ func (a *api) exportTransactionsCSV(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	spaceID, ok := a.readSpace(w, r)
+	if !ok {
+		return
+	}
+	f.SpaceID = spaceID
 	f.Limit = 0
 	f.Offset = 0
 	page, err := a.st.ListTransactions(r.Context(), f)
@@ -534,7 +733,11 @@ func (a *api) listFormats(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) listImports(w http.ResponseWriter, r *http.Request) {
-	imports, err := a.st.ListImports(r.Context())
+	spaceID, ok := a.readSpace(w, r)
+	if !ok {
+		return
+	}
+	imports, err := a.st.ListImports(r.Context(), spaceID)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -606,6 +809,9 @@ func (a *api) createImport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeError(w, err)
+		return
+	}
+	if _, ok := a.checkAccountSpace(w, r, accountID); !ok {
 		return
 	}
 

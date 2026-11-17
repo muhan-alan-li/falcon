@@ -9,15 +9,16 @@ import (
 	"github.com/muhan-alan-li/falcon/internal/domain"
 )
 
-// LatestDashboardMonth returns the latest month with included transactions.
-// If accountID is not nil, it limits the search to that account.
+// LatestDashboardMonth returns the latest month with included transactions in
+// one space. If accountID is not nil, it limits the search to that account.
 // If no row exists, it returns the current month in YYYY-MM.
-func (s *Store) LatestDashboardMonth(ctx context.Context, accountID *int64) (string, error) {
+func (s *Store) LatestDashboardMonth(ctx context.Context, spaceID int64, accountID *int64) (string, error) {
 	query := `
 		SELECT MAX(posted_on)
 		FROM transactions
 		WHERE deleted_at IS NULL AND excluded = 0`
-	args := []any{}
+	args := []any{spaceID}
+	query += ` AND account_id IN (SELECT id FROM accounts WHERE space_id = ?)`
 	if accountID != nil {
 		query += ` AND account_id = ?`
 		args = append(args, *accountID)
@@ -32,8 +33,8 @@ func (s *Store) LatestDashboardMonth(ctx context.Context, accountID *int64) (str
 	return parseNow().Format(domain.MonthLayout), nil
 }
 
-// Dashboard builds the data for one calendar month.
-func (s *Store) Dashboard(ctx context.Context, month string, accountID *int64) (domain.Dashboard, error) {
+// Dashboard builds the data for one calendar month in one space.
+func (s *Store) Dashboard(ctx context.Context, spaceID int64, month string, accountID *int64) (domain.Dashboard, error) {
 	if err := domain.ValidateMonth(month); err != nil {
 		return domain.Dashboard{}, err
 	}
@@ -51,10 +52,10 @@ func (s *Store) Dashboard(ctx context.Context, month string, accountID *int64) (
 		Recent:     []domain.Transaction{},
 	}
 
-	accountFilter := ""
-	args := []any{firstDay, nextMonth}
+	accountFilter := " AND account_id IN (SELECT id FROM accounts WHERE space_id = ?)"
+	args := []any{firstDay, nextMonth, spaceID}
 	if accountID != nil {
-		accountFilter = " AND account_id = ?"
+		accountFilter += " AND account_id = ?"
 		args = append(args, *accountID)
 	}
 
@@ -122,7 +123,8 @@ func (s *Store) Dashboard(ctx context.Context, month string, accountID *int64) (
 	rows, err = s.DB.QueryContext(ctx, `
 		SELECT b.label_id, l.name, b.amount_minor
 		FROM budgets b
-		JOIN labels l ON l.id = b.label_id`)
+		JOIN labels l ON l.id = b.label_id
+		WHERE l.space_id = ?`, spaceID)
 	if err != nil {
 		return domain.Dashboard{}, mapErr(err)
 	}
@@ -239,6 +241,7 @@ func (s *Store) Dashboard(ctx context.Context, month string, accountID *int64) (
 
 	included := false
 	recent, err := s.ListTransactions(ctx, domain.TransactionFilter{
+		SpaceID:   spaceID,
 		AccountID: accountID,
 		From:      firstDay,
 		To:        end.AddDate(0, 0, -1).Format(domain.DateLayout),

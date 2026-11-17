@@ -30,6 +30,24 @@ type fixture struct {
 	cfg     config.Config
 }
 
+const testSeed = `
+INSERT INTO users (id, name, created_at) VALUES
+    (1, 'Alex', '2026-01-01T00:00:00Z'),
+    (2, 'Sam', '2026-01-01T00:00:00Z');
+INSERT INTO user_emails (email, user_id, created_at) VALUES
+    ('alex.work@example.com', 1, '2026-01-01T00:00:00Z'),
+    ('alex.other@example.com', 1, '2026-01-01T00:00:00Z'),
+    ('sam@example.com', 2, '2026-01-01T00:00:00Z');
+INSERT INTO spaces (id, kind, name, created_at) VALUES
+    (1, 'personal', 'Alex', '2026-01-01T00:00:00Z'),
+    (2, 'personal', 'Sam', '2026-01-01T00:00:00Z'),
+    (3, 'shared', 'Shared', '2026-01-01T00:00:00Z');
+INSERT INTO space_members (space_id, user_id) VALUES
+    (1, 1), (3, 1), (2, 2), (3, 2);
+`
+
+const testEmail = "alex.work@example.com"
+
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	cfg := config.Config{DataDir: t.TempDir(), Addr: "127.0.0.1:0"}
@@ -44,15 +62,27 @@ func newFixture(t *testing.T) fixture {
 	if err := st.Migrate(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.ApplyScript(context.Background(), testSeed); err != nil {
+		t.Fatal(err)
+	}
 	root := http.NewServeMux()
-	root.Handle("/api/v1/", api.New(st))
+	root.Handle("/api/v1/", api.New(st, api.Options{DevUserEmail: testEmail}))
 	root.Handle("/", web.New())
 	return fixture{handler: httpx.SameOriginGuard(root), store: st, cfg: cfg}
 }
 
 func (f fixture) seedAccount(t *testing.T) domain.Account {
 	t.Helper()
+	user, err := f.store.UserByEmail(context.Background(), testEmail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	space, err := f.store.PersonalSpace(context.Background(), user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	a, err := f.store.CreateAccount(context.Background(), domain.Account{
+		SpaceID:  space.ID,
 		Name:     "Amex",
 		Type:     domain.AccountCreditCard,
 		Currency: "CAD",
@@ -320,7 +350,16 @@ func TestFormatsEndpoint(t *testing.T) {
 
 func TestUploadImportThroughAPI(t *testing.T) {
 	f := newFixture(t)
+	user, err := f.store.UserByEmail(context.Background(), testEmail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	space, err := f.store.PersonalSpace(context.Background(), user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	acct, err := f.store.CreateAccount(context.Background(), domain.Account{
+		SpaceID:  space.ID,
 		Name:     "Chequing",
 		Type:     domain.AccountChequing,
 		Currency: "CAD",
@@ -366,7 +405,16 @@ func TestUploadImportThroughAPI(t *testing.T) {
 
 func TestUploadImportErrors(t *testing.T) {
 	f := newFixture(t)
+	user, err := f.store.UserByEmail(context.Background(), testEmail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	space, err := f.store.PersonalSpace(context.Background(), user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	acct, err := f.store.CreateAccount(context.Background(), domain.Account{
+		SpaceID:  space.ID,
 		Name:     "Chequing",
 		Type:     domain.AccountChequing,
 		Currency: "CAD",

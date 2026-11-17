@@ -18,6 +18,24 @@ import (
 	"github.com/muhan-alan-li/falcon/internal/domain"
 )
 
+const testSeed = `
+INSERT INTO users (id, name, created_at) VALUES
+    (1, 'Alex', '2026-01-01T00:00:00Z'),
+    (2, 'Sam', '2026-01-01T00:00:00Z');
+INSERT INTO user_emails (email, user_id, created_at) VALUES
+    ('alex.work@example.com', 1, '2026-01-01T00:00:00Z'),
+    ('alex.other@example.com', 1, '2026-01-01T00:00:00Z'),
+    ('sam@example.com', 2, '2026-01-01T00:00:00Z');
+INSERT INTO spaces (id, kind, name, created_at) VALUES
+    (1, 'personal', 'Alex', '2026-01-01T00:00:00Z'),
+    (2, 'personal', 'Sam', '2026-01-01T00:00:00Z'),
+    (3, 'shared', 'Shared', '2026-01-01T00:00:00Z');
+INSERT INTO space_members (space_id, user_id) VALUES
+    (1, 1), (3, 1), (2, 2), (3, 2);
+`
+
+const testEmail = "alex.work@example.com"
+
 func newHandler(t *testing.T) (*db.Store, http.Handler) {
 	t.Helper()
 	st, err := db.Open(filepath.Join(t.TempDir(), "budget.db"))
@@ -28,7 +46,24 @@ func newHandler(t *testing.T) (*db.Store, http.Handler) {
 	if err := st.Migrate(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	return st, api.New(st)
+	if err := st.ApplyScript(context.Background(), testSeed); err != nil {
+		t.Fatal(err)
+	}
+	return st, api.New(st, api.Options{DevUserEmail: testEmail})
+}
+
+// testSpaceID returns the personal space of the test user.
+func testSpaceID(t *testing.T, st *db.Store) int64 {
+	t.Helper()
+	user, err := st.UserByEmail(context.Background(), testEmail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	space, err := st.PersonalSpace(context.Background(), user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return space.ID
 }
 
 func doJSON(t *testing.T, h http.Handler, method, path string, body any) *httptest.ResponseRecorder {
@@ -131,7 +166,8 @@ func mustAccount(t *testing.T, st *db.Store, name string) domain.Account {
 func mustAccountFormat(t *testing.T, st *db.Store, name, format string) domain.Account {
 	t.Helper()
 	a, err := st.CreateAccount(context.Background(), domain.Account{
-		Name: name, Type: domain.AccountCreditCard, Currency: "CAD",
+		SpaceID: testSpaceID(t, st),
+		Name:    name, Type: domain.AccountCreditCard, Currency: "CAD",
 		Format: format,
 	})
 	if err != nil {
@@ -142,7 +178,7 @@ func mustAccountFormat(t *testing.T, st *db.Store, name, format string) domain.A
 
 func mustLabel(t *testing.T, st *db.Store, name string) domain.Label {
 	t.Helper()
-	l, err := st.CreateLabel(context.Background(), name)
+	l, err := st.CreateLabel(context.Background(), testSpaceID(t, st), name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +367,8 @@ func TestPatchAccount(t *testing.T) {
 	st, h := newHandler(t)
 	cad := mustAccount(t, st, "Amex")
 	usd, err := st.CreateAccount(context.Background(), domain.Account{
-		Name: "US Visa", Type: domain.AccountCreditCard, Currency: "USD",
+		SpaceID: cad.SpaceID,
+		Name:    "US Visa", Type: domain.AccountCreditCard, Currency: "USD",
 		Format: domain.FormatAmexCA,
 	})
 	if err != nil {
@@ -536,7 +573,7 @@ func TestDashboardInvalidMonthAndAccount(t *testing.T) {
 func TestDashboardAccountFilter(t *testing.T) {
 	st, h := newHandler(t)
 	a1 := mustAccount(t, st, "Amex")
-	a2, err := st.CreateAccount(context.Background(), domain.Account{Name: "Visa", Type: domain.AccountCreditCard, Currency: "CAD", Format: domain.FormatAmexCA})
+	a2, err := st.CreateAccount(context.Background(), domain.Account{SpaceID: a1.SpaceID, Name: "Visa", Type: domain.AccountCreditCard, Currency: "CAD", Format: domain.FormatAmexCA})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -751,5 +788,131 @@ func TestImportOversize(t *testing.T) {
 	}
 	if code := errorCode(t, rec); code != "file_too_large" {
 		t.Fatalf("code = %q; want file_too_large", code)
+	}
+}
+
+func TestAuthMeReturnsUserAndSpaces(t *testing.T) {
+	_, h := newHandler(t)
+	rec := doJSON(t, h, "GET", "/api/v1/auth/me", nil)
+	if rec.Code != 200 {
+		t.Fatalf("want 200 got %d: %s", rec.Code, rec.Body.String())
+	}
+	var session domain.Session
+	if err := json.Unmarshal(rec.Body.Bytes(), &session); err != nil {
+		t.Fatal(err)
+	}
+	if session.User.Name != "Alex" || session.User.Email != testEmail {
+		t.Fatalf("unexpected user: %+v", session.User)
+	}
+	if len(session.Spaces) != 2 {
+		t.Fatalf("want 2 spaces, got %+v", session.Spaces)
+	}
+	if session.Spaces[0].Name != "Alex" || session.Spaces[0].Kind != domain.SpacePersonal {
+		t.Fatalf("unexpected first space: %+v", session.Spaces[0])
+	}
+	if session.Spaces[1].Name != "Shared" || session.Spaces[1].Kind != domain.SpaceShared {
+		t.Fatalf("unexpected second space: %+v", session.Spaces[1])
+	}
+}
+
+func TestForeignSpaceReturnsNotFound(t *testing.T) {
+	st, h := newHandler(t)
+	sam, err := st.FindSpaceByName(context.Background(), "Sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := doJSON(t, h, "GET", "/api/v1/accounts?space_id="+itoa(sam.ID), nil)
+	if rec.Code != 404 {
+		t.Fatalf("read: want 404 got %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, "POST", "/api/v1/accounts", map[string]any{
+		"space_id": sam.ID, "name": "Amex", "type": "credit_card",
+		"currency": "CAD", "format": "amex_ca",
+	})
+	if rec.Code != 404 {
+		t.Fatalf("create: want 404 got %d: %s", rec.Code, rec.Body.String())
+	}
+	samAccount, err := st.CreateAccount(context.Background(), domain.Account{
+		SpaceID: sam.ID, Name: "Sam Amex", Type: domain.AccountCreditCard,
+		Currency: "CAD", Format: domain.FormatAmexCA,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = doJSON(t, h, "GET", "/api/v1/dashboard?month=2026-10&account_id="+itoa(samAccount.ID), nil)
+	if rec.Code != 404 {
+		t.Fatalf("dashboard: want 404 got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCrossSpaceLabelIsRejected(t *testing.T) {
+	st, h := newHandler(t)
+	rec := doJSON(t, h, "POST", "/api/v1/labels", map[string]any{"name": "Food"})
+	if rec.Code != 201 {
+		t.Fatalf("want 201 got %d: %s", rec.Code, rec.Body.String())
+	}
+	personalLabel := decode[domain.Label](t, rec)
+
+	shared, err := st.FindSpaceByName(context.Background(), "Shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = doJSON(t, h, "POST", "/api/v1/accounts", map[string]any{
+		"space_id": shared.ID, "name": "House Amex", "type": "credit_card",
+		"currency": "CAD", "format": "amex_ca",
+	})
+	if rec.Code != 201 {
+		t.Fatalf("want 201 got %d: %s", rec.Code, rec.Body.String())
+	}
+	account := decode[domain.Account](t, rec)
+
+	body := map[string]any{
+		"account_id": account.ID, "posted_on": "2026-10-28",
+		"amount_minor": -1000, "payee": "Store", "label_id": personalLabel.ID,
+	}
+	rec = doJSON(t, h, "POST", "/api/v1/transactions", body)
+	if rec.Code != 400 {
+		t.Fatalf("want 400 got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestSharedSpaceHoldsItsOwnData(t *testing.T) {
+	st, h := newHandler(t)
+	shared, err := st.FindSpaceByName(context.Background(), "Shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := doJSON(t, h, "POST", "/api/v1/accounts", map[string]any{
+		"space_id": shared.ID, "name": "House Amex", "type": "credit_card",
+		"currency": "CAD", "format": "amex_ca",
+	})
+	if rec.Code != 201 {
+		t.Fatalf("want 201 got %d: %s", rec.Code, rec.Body.String())
+	}
+	acct := decode[domain.Account](t, rec)
+	if acct.SpaceID != shared.ID {
+		t.Fatalf("unexpected space: %+v", acct)
+	}
+	rec = doJSON(t, h, "POST", "/api/v1/transactions", map[string]any{
+		"account_id": acct.ID, "posted_on": "2026-10-28", "amount_minor": -1000,
+		"payee": "Store",
+	})
+	if rec.Code != 201 {
+		t.Fatalf("want 201 got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSON(t, h, "GET", "/api/v1/accounts", nil)
+	if got := decode[struct {
+		Accounts []domain.Account `json:"accounts"`
+	}](t, rec); len(got.Accounts) != 0 {
+		t.Fatalf("personal space must stay empty: %+v", got.Accounts)
+	}
+	rec = doJSON(t, h, "GET", "/api/v1/transactions", nil)
+	if got := decode[domain.TransactionPage](t, rec); got.TotalCount != 0 {
+		t.Fatalf("personal transactions must stay empty: %+v", got)
+	}
+	rec = doJSON(t, h, "GET", "/api/v1/transactions?space_id="+itoa(shared.ID), nil)
+	if got := decode[domain.TransactionPage](t, rec); got.TotalCount != 1 {
+		t.Fatalf("shared transactions: want 1, got %+v", got)
 	}
 }

@@ -33,7 +33,19 @@ func BenchmarkListTransactions100(b *testing.B) {
 	if err := st.Migrate(ctx); err != nil {
 		b.Fatal(err)
 	}
+	if err := st.ApplyScript(ctx, testSeed); err != nil {
+		b.Fatal(err)
+	}
+	user, err := st.UserByEmail(ctx, testEmail)
+	if err != nil {
+		b.Fatal(err)
+	}
+	space, err := st.PersonalSpace(ctx, user.ID)
+	if err != nil {
+		b.Fatal(err)
+	}
 	account, err := st.CreateAccount(ctx, domain.Account{
+		SpaceID:  space.ID,
 		Name:     "Amex",
 		Type:     domain.AccountCreditCard,
 		Currency: "CAD",
@@ -63,7 +75,7 @@ func BenchmarkListTransactions100(b *testing.B) {
 		b.Fatal(err)
 	}
 
-	handler := api.New(st)
+	handler := api.New(st, api.Options{DevUserEmail: testEmail})
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/transactions?limit=100", nil)
 
 	b.ResetTimer()
