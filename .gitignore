@@ -39,3 +39,6 @@ make.local
 
 # TypeScript build cache
 *.tsbuildinfo
+
+# Built client. Run "make web-build".
+web/dist/
