@@ -1,6 +1,6 @@
 # Budget
 
-A personal budgeting app for one user. The app imports bank CSV files, stores transactions in SQLite, and serves a web client. All data stays on the machine.
+A budgeting app for one household. The app imports bank CSV files, stores transactions in SQLite, and serves a web client. All data stays on the machine. Each person has a personal space. The household has one shared space.
 
 ## Parts
 
@@ -18,7 +18,7 @@ The server owns the data. A client never opens the SQLite file.
 - `architecture.md` records the architecture decisions.
 - `docs/api.md` records the JSON API contract.
 - `docs/deployment.md` records the Cloudflare Tunnel setup.
-- `docs/design-family-access.md` records the family spaces design.
+- `docs/design-family-access.md` records the users and spaces design.
 - `docs/qa-report.md` records the acceptance results.
 
 ## Repository layout
@@ -28,7 +28,7 @@ cmd/budget/          Command-line entry point
 internal/            Server code
 db/migrations/       SQL migrations
 web/src/             React and TypeScript sources
-web/dist/            Built client (committed)
+web/dist/            Built client (not tracked)
 web/assets.go        Embed of the built client
 deploy/              systemd user unit
 scripts/             Service start helper
@@ -44,7 +44,7 @@ npm ci          # First time only. Installs the client build tools.
 make build      # Builds the client, then the Go binary.
 ```
 
-`go build -o budget ./cmd/budget` also works. The repository commits `web/dist`, so the Go build does not need Node.
+`go build -o budget ./cmd/budget` also works. Run `make web-build` first when `web/dist` is empty.
 
 ## Test
 
@@ -71,24 +71,27 @@ npm run dev
 
 Open `http://127.0.0.1:5173`. Vite proxies `/api` to `http://127.0.0.1:8080`.
 
-The Go server serves the committed build at `http://127.0.0.1:8080`. Run `make build` after a client change.
+The Go server serves the client build in `web/dist` at `http://127.0.0.1:8080`. Run `make build` after a client change.
 
 ## Use
 
 On this machine, use the Makefile:
 
 ```sh
-make account          # First time only. Creates the default Amex account.
-make import FILE=activity.csv ACCOUNT=Amex
-make deploy           # Build, install, enable, and restart the hosted client.
+make seed                 # First time only. Applies the local seed file.
+make account SPACE=Alex   # First time only. Creates the default Amex account.
+make import FILE=activity.csv ACCOUNT=Amex SPACE=Alex
+make deploy                # Build, install, enable, and restart the hosted client.
 make status
 make stop
 ```
 
 The service starts at boot. It listens on `127.0.0.1:8080` and on the Tailscale address on the same port. `make status` prints both addresses.
 
-Open `/dashboard` for the latest month with included transactions.
-Use `/setup` to manage accounts, labels, and monthly budgets.
+Open `/s/<space_id>/dashboard` for the latest month with included transactions.
+The old paths send you to the first space of your user.
+Use `/s/<space_id>/setup` to manage accounts, labels, and monthly budgets.
+The header has a space switcher. It keeps the current page.
 The dashboard shows one calendar month, cash flow, net spend by label, budget status, and top merchants.
 The dashboard can filter by account.
 
@@ -123,13 +126,31 @@ Without Make, use the binary:
 
 ```sh
 ./budget migrate
-./budget account add --name Amex --type credit_card --currency CAD
-./budget import --file activity.csv --account Amex --profile amex_ca
+./budget seed --file db/seeds/local.sql
+./budget space list
+./budget account add --space Alex --name Amex --type credit_card --currency CAD --format amex_ca
+./budget import --space Alex --file activity.csv --account Amex
 ./budget serve
 ```
 
+A verified Cloudflare Access email maps to a user. A request with no token
+uses the development user. Set the email in `BUDGET_DEV_USER` in `.env`.
+
+## Spaces
+
+The database has two users and three spaces:
+
+| User | Emails | Spaces |
+| --- | --- | --- |
+| Alex | `alex.other@example.com`, `alex.work@example.com` | Alex, Shared |
+| Sam | `sam@example.com` | Sam, Shared |
+
+The local seed file `db/seeds/local.sql` creates these users. Git does not
+track the file. Copy `db/seeds/local.example.sql` and fill in the real names
+and emails. A user with a new email gets a personal space on the first visit.
+
 ## Status
 
-Version 0.1 is complete. It imports Amex Canada CSV files, stores transactions, supports labels and review, and serves the React web client.
+Version 0.1 is complete. It imports Amex Canada CSV files, stores transactions, supports labels and review, and serves the React web client. It has two users and separate personal spaces.
 
 The dashboard shows one calendar month in one framed panel. It includes cash flow, net spend by label, budget status, and top merchants. See `requirements.md` for the scope.

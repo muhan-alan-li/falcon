@@ -19,16 +19,42 @@ The server serves JSON at `/api/v1`. JSON field names use snake_case. The React 
 {"error":{"code":"duplicate_hash","message":"..."}}
 ```
 
+- A space holds accounts, labels, and budgets. A caller sees only the spaces
+  that the caller is a member of.
+- Reads take an optional `space_id` query parameter. A read without `space_id`
+  uses the personal space of the caller.
+- A request for a space that the caller is not a member of returns HTTP 404.
 - Mutations must use `Content-Type: application/json`, `application/x-www-form-urlencoded` for HTML forms, or `multipart/form-data` for the file upload.
 - If a mutation has an `Origin` header, the host must match the request host. Otherwise the server returns HTTP 403.
 - An uploaded statement file holds at most 64 MiB. A larger upload returns HTTP 413.
+
+## Session
+
+### GET /api/v1/auth/me
+
+The server reads the identity from the Cloudflare Access token. It returns the
+user and the spaces of the user.
+
+```json
+{
+  "user": {"id":1,"name":"Alex","email":"alex.work@example.com"},
+  "spaces": [
+    {"id":1,"kind":"personal","name":"Alex"},
+    {"id":3,"kind":"shared","name":"Shared"}
+  ]
+}
+```
+
+A personal space comes first. A user with no valid token returns HTTP 401.
 
 ## Accounts
 
 ### GET /api/v1/accounts
 
+`space_id` selects one space. The response holds the accounts of that space.
+
 ```json
-{"accounts":[{"id":1,"name":"Amex","type":"credit_card","currency":"CAD","format":"amex_ca","created_at":"2026-11-12T20:00:00Z"}]}
+{"accounts":[{"id":1,"space_id":1,"name":"Amex","type":"credit_card","currency":"CAD","format":"amex_ca","created_at":"2026-11-12T20:00:00Z"}]}
 ```
 
 ### POST /api/v1/accounts
@@ -36,9 +62,10 @@ The server serves JSON at `/api/v1`. JSON field names use snake_case. The React 
 Request:
 
 ```json
-{"name":"Amex","type":"credit_card","currency":"CAD","format":"amex_ca"}
+{"space_id":1,"name":"Amex","type":"credit_card","currency":"CAD","format":"amex_ca"}
 ```
 
+`space_id` is optional. A missing value uses the personal space of the caller.
 `type` is one of `chequing`, `savings`, `credit_card`. `currency` is three uppercase letters. `format` is one of the statement format ids from `GET /api/v1/formats`.
 
 Response: HTTP 201 with the account object.
@@ -57,15 +84,18 @@ The statement formats. One format maps to one bank CSV layout. The account store
 
 ### GET /api/v1/labels
 
+`space_id` selects one space.
+
 ```json
-{"labels":[{"id":1,"name":"Food","created_at":"2026-11-12T20:00:00Z","transaction_count":12}]}
+{"labels":[{"id":1,"space_id":1,"name":"Food","created_at":"2026-11-12T20:00:00Z","transaction_count":12}]}
 ```
 
 `transaction_count` counts rows that are not deleted.
 
 ### POST /api/v1/labels
 
-Request: `{"name":"Food"}`. Response: HTTP 201 with the label object.
+Request: `{"space_id":1,"name":"Food"}`. `space_id` is optional. A missing value
+uses the personal space of the caller. Response: HTTP 201 with the label object.
 
 ### PATCH /api/v1/labels/{id}
 
@@ -83,6 +113,7 @@ Query parameters:
 
 | Name | Type | Rule |
 | --- | --- | --- |
+| `space_id` | integer | Optional. Default is the personal space. |
 | `account_id` | integer | Optional. |
 | `label_id` | integer | Optional. |
 | `unlabeled` | `1` | Optional. Selects rows with no label. |
@@ -156,8 +187,9 @@ The route accepts the same filters as the list route. It returns `text/csv`. The
 
 ### GET /api/v1/dashboard?month=2026-10&account_id=1
 
+- `space_id` selects one space. The default is the personal space.
 - `month` is optional. If it is empty, the server uses the latest month with included transactions. If there are no included transactions, the server uses the current month.
-- `account_id` is optional. If it is empty, the server uses all accounts.
+- `account_id` is optional. If it is empty, the server uses all accounts of the space. An account of another space returns HTTP 404.
 - An invalid month returns HTTP 400.
 - An invalid or non-positive account id returns HTTP 400.
 
@@ -216,6 +248,8 @@ Rules:
 
 ### GET /api/v1/budgets
 
+`space_id` selects one space.
+
 ```json
 {"budgets":[{"label_id":1,"label_name":"Food","amount_minor":15000,"updated_at":"2026-11-12T20:00:00Z"}]}
 ```
@@ -261,6 +295,9 @@ Errors:
 | 413 | `file_too_large` | The file is over 64 MiB. |
 
 ### GET /api/v1/imports
+
+`space_id` selects one space. The response holds the imports of the accounts of
+that space.
 
 ```json
 {"imports":[{"id":1,"account_id":1,"file_name":"activity.csv","stored_path":"imports/abc-activity.csv","sha256":"abc...","format":"amex_ca","period_start":null,"period_end":null,"row_count":40,"imported_at":"2026-11-12T20:00:00Z"}]}

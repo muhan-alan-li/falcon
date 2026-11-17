@@ -114,9 +114,10 @@ Browser ── HTTPS ──> Cloudflare (<HOST>)
 
 7. Create an Access application under Zero Trust > Access controls >
    Applications. Make a self-hosted application for `<HOST>`.
-   The policy allows the family Google email addresses.
-   Copy the application audience tag (AUD) into `BUDGET_ACCESS_AUDIENCE`
-   in `~/budget/.env`.
+   The policy allows the Google email addresses of the two users. Copy the
+   real addresses from `db/seeds/local.sql`: the first two map to Alex, and
+   the last one maps to Sam. Copy the application audience tag (AUD) into
+   `BUDGET_ACCESS_AUDIENCE` in `~/budget/.env`.
 
 8. In the application Authentication settings, select only Google as the
    identity provider and turn on Apply instant authentication. Family

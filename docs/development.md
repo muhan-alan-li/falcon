@@ -20,7 +20,7 @@ go vet ./...
 make bench
 ```
 
-`make build` runs the client build, then `go build`. The Go build uses the committed client in `web/dist`.
+`make build` runs the client build, then `go build`. The Go build embeds the client build in `web/dist`. Git does not track `web/dist`. Run `make web-install` once and `make web-build` before the first Go build.
 
 ## Client development
 
@@ -53,12 +53,28 @@ After a client change, run `npm run build`. The Go server embeds `web/dist`, so 
 Use the Makefile targets:
 
 ```sh
-make account        # First account. Uses the ACCOUNT, TYPE, and CURRENCY defaults.
-make import         # FILE, ACCOUNT, PROFILE, PERIOD_START, and PERIOD_END.
+make account        # First account. Uses the SPACE, ACCOUNT, TYPE, FORMAT, and CURRENCY defaults.
+make import         # SPACE, FILE, ACCOUNT, PERIOD_START, and PERIOD_END.
 make serve          # Foreground server. Stop the service first.
 make export OUT=transactions.csv
 make backup BACKUP_OUT=backup.db
 ```
+
+The account name can repeat in different spaces. Set `SPACE=Alex` or
+`SPACE=Shared` when the name is not unique.
+
+## Seed data
+
+The migration creates the schema with no users and no spaces. A local seed
+file adds the users, the emails, and the spaces of one deployment.
+
+1. Copy `db/seeds/local.example.sql` to `db/seeds/local.sql`.
+2. Fill in the real names and emails.
+3. Run `make seed`.
+
+Git ignores `db/seeds/local.sql`. Never commit the file. A fresh database can
+also skip the seed. The server then creates the user and a personal space on
+the first visit.
 
 `make deploy`, `make start`, `make status`, and `make stop` manage the systemd user service. The default data directory is `./data`. The default address is `127.0.0.1:8080`. The variables `DATA_DIR` and `ADDR` override these values.
 
@@ -70,7 +86,7 @@ make serve DATA_DIR=./data ADDR=127.0.0.1:8090
 
 The user service runs `scripts/run-budget.sh`. The script binds `127.0.0.1:8080` and the Tailscale IPv4 address on the same port. The service is enabled and starts at boot. The user has lingering enabled.
 
-Public access runs through Cloudflare Tunnel. The setup is in `docs/deployment.md`. Every request needs a Cloudflare Access token. For local development without one, run `budget serve --dev-trust-local`.
+Public access runs through Cloudflare Tunnel. The setup is in `docs/deployment.md`. Every request needs a Cloudflare Access token. For local development without one, run `budget serve --dev-trust-local`. The server then uses the user in `--dev-user` or `BUDGET_DEV_USER`. Set the email in `.env`.
 
 ## CSS and theme
 

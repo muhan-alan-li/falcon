@@ -4,14 +4,15 @@ Status: accepted v0.3. Scope: version 0.1. The API contract is in `docs/api.md`.
 
 ## Context
 
-Budget is a single-user app. The server owns the data and the rules. A browser client uses HTTP. A future desktop client can use the same JSON API.
+Budget is a small multi-user app for one household. The server owns the data and the rules. A browser client uses HTTP. A future desktop client can use the same JSON API.
 
-The deployment is one Go binary and one data directory. There is one server process.
+The deployment is one Go binary and one data directory. There is one server process. Two users share the deployment. Each user has a personal space. One shared space holds the data of the household.
 
 ## Runtime and configuration
 
 - The server uses Go and builds one binary.
-- Commands: `serve`, `migrate`, `import`, `backup`, and `export`. Helper commands: `account add`, `account list`, and `import list`.
+- Commands: `serve`, `migrate`, `seed`, `import`, `backup`, and `export`. Helper commands: `account add`, `account list`, `space list`, and `import list`.
+- `account add`, `import`, and `export` take a `--space` name. The account name can repeat in different spaces.
 - `BUDGET_DATA_DIR` defaults to `./data`. `BUDGET_ADDR` defaults to `127.0.0.1:8080`. Flags override the environment.
 - `serve` applies pending migrations, then starts HTTP. It binds localhost by default. The user can bind a LAN or Tailscale address.
 - SQLite is one file in WAL mode. The server uses one connection and a busy timeout of 5 seconds. Migrations are SQL files in `db/migrations/` and are embedded in the binary.
@@ -24,7 +25,8 @@ The deployment is one Go binary and one data directory. There is one server proc
 - The server sends `index.html` for a client route. It sends HTTP 404 for a missing asset under `/assets/`.
 - The app has no passwords and no login page. Access control comes from Cloudflare Access when the tunnel serves the app, and from the bind address otherwise.
 - When `--cf-team` and `--cf-aud` are set, `serve` requires a valid Cloudflare Access token in `Cf-Access-Jwt-Assertion` on every request. A request without a valid token returns HTTP 401.
-- `--dev-trust-local` lets a request with no token pass. It is a development flag. Never enable it on the public service.
+- The server maps the token email to a user. One user can have more than one email. An unknown email creates a user with a personal space.
+- `--dev-trust-local` lets a request with no token pass. `--dev-user` names the user for that request. Both are development flags. Never enable them on the public service.
 - The `budget` CLI commands read the database directly. They need no token.
 - A mutation with an `Origin` header must have a same-origin host. A mismatch returns HTTP 403. A request with no `Origin` is allowed for command-line clients.
 - For a tunnel, the service binds localhost only. `cloudflared` forwards `budget.example.com` to the localhost bind. The setup is in `docs/deployment.md`.
@@ -34,6 +36,9 @@ The deployment is one Go binary and one data directory. There is one server proc
 - The client uses React 19 and TypeScript. Vite builds the client.
 - The client is a single-page application. React Router maps the URL to a page.
 - Pages: dashboard, transactions, transaction form, setup, and imports.
+- Client routes start with `/s/<space_id>`. The old paths redirect to the first space of the user.
+- The header has a space switcher. A switch keeps the current page.
+- A read request sends `space_id`. The server returns HTTP 404 for a foreign space.
 - The client reads and writes through a typed API client in `web/src/api/`. The client holds no database access.
 - The server owns validation, totals, and business rules. The client formats money and dates for display.
 - The transaction filters, paging offset, selection mode, dashboard month, and dashboard account live in the URL query. A reload keeps the view.
@@ -48,7 +53,7 @@ The deployment is one Go binary and one data directory. There is one server proc
 
 - `npm run build` runs the TypeScript check and writes `web/dist`.
 - `make build` runs `npm run build`, then `go build`.
-- The repository commits `web/dist` because `//go:embed` includes it. A Go build and `go test` do not need Node.
+- The repository does not track `web/dist`. `//go:embed` needs the directory, so run `make web-install` once and `make build` before the first Go build.
 - The server serves `/assets/*` with `Cache-Control: public, max-age=31536000, immutable`.
 - The server serves `index.html` with `Cache-Control: no-store`.
 - Vite writes one JavaScript file and one CSS file. A content hash is part of each file name.
@@ -67,23 +72,33 @@ The app never writes to the network. `backup` uses `VACUUM INTO` and can run whi
 ## Data model
 
 ```text
-accounts(id, name, type, currency, created_at)
+users(id, name, created_at)
+user_emails(email, user_id, created_at)
+spaces(id, kind, name, created_at)
+space_members(space_id, user_id)
+accounts(id, space_id, name, type, currency, created_at)
 imports(id, account_id, file_name, stored_path, sha256, period_start,
         period_end, row_count, imported_at)
 transactions(id, account_id, external_id, posted_on, transacted_on,
              amount_minor, currency, payee, memo, label_id, excluded,
              deleted_at, source_import_id, created_at, updated_at)
-labels(id, name, created_at)
+labels(id, space_id, name, created_at)
 budgets(label_id, amount_minor, updated_at)
 ```
 
 Rules:
 
-- `accounts.name` and `labels.name` are unique with `COLLATE NOCASE`.
+- `users.name` is not unique. `user_emails.email` is unique with `COLLATE NOCASE`.
+- `spaces.kind` is `personal` or `shared`. `spaces.name` is unique with `COLLATE NOCASE`.
+- Each user is a member of one personal space and every shared space.
+- An account name and a label name are unique inside one space, with `COLLATE NOCASE`.
 - `accounts.type` is `chequing`, `savings`, or `credit_card`. Currency has three letters.
 - `imports.sha256` is unique. Account foreign keys use `RESTRICT`.
 - `transactions.label_id` uses `ON DELETE SET NULL`.
 - `budgets.label_id` is the primary key and uses `ON DELETE CASCADE`. The amount is zero or more.
+- A transaction inherits its space from its account. The `transactions` table has no `space_id`.
+- A read takes `space_id`. A missing value uses the personal space of the caller.
+- A foreign space returns HTTP 404. A personal account cannot use a shared label.
 - Delete is a tombstone in `deleted_at`. Normal queries hide deleted rows.
 - No unique index exists on transactions or on `external_id` in version 0.1.
 
@@ -105,13 +120,14 @@ Money is `int64` minor units. Dates are `YYYY-MM-DD` text. Timestamps are RFC 33
 - The dashboard can filter by account.
 - The budget comparison is hidden when one account is selected.
 - Dashboard totals do not convert currency. The user must keep one currency across the accounts that feed one dashboard.
+- Each read uses one space. The server does not mix the spaces of one dashboard.
 
 ## Repository layout
 
 ```text
 cmd/budget/          Command-line entry point
 internal/config/     Configuration
-internal/db/         SQLite access, migrations, and queries
+internal/db/         SQLite access, migrations, users, spaces, and queries
 internal/domain/     Models and business rules
 internal/importer/   CSV profiles and import logic
 internal/api/        JSON API
@@ -120,7 +136,7 @@ db/migrations/       SQL migrations
 web/assets.go        Embed of the built client
 web/src/             React and TypeScript sources
 web/src/index.css    Tailwind entry and design tokens
-web/dist/            Built client (committed)
+web/dist/            Built client (not tracked)
 deploy/              systemd user unit
 scripts/             Service start helper
 docs/                API contract, review, QA report, and task notes
@@ -149,9 +165,9 @@ The web tests cover these rules:
 - An API path does not pass through the client handler.
 - The client assets have a long cache and a content hash.
 
-The integration test covers import, duplicate refusal, labels, the JSON API, and client delivery. A benchmark measures 100 rows from 10,000.
+The integration test covers import, duplicate refusal, labels, the JSON API, and client delivery. The database and API tests cover the space boundary and a foreign-space 404. A benchmark measures 100 rows from 10,000.
 
-The client tests use Vitest and Testing Library. They cover money parsing, filter encoding, period labels, the dashboard render, and the transactions render.
+The client tests use Vitest and Testing Library. They cover money parsing, filter encoding, period labels, the dashboard render, the transactions render, and the space switcher.
 
 Run `npm run typecheck`, `npm test`, `go test ./...`, and `go vet ./...` before a merge. Run `make bench` for the performance result. The current results are in `docs/qa-report.md`.
 

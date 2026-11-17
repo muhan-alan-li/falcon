@@ -4,9 +4,9 @@ Status: accepted v0.3. Scope: version 0.1. The API contract is in `docs/api.md`.
 
 ## Purpose
 
-Budget is a personal budgeting app for one user. It runs on a home server or a personal computer. It imports bank CSV files, stores transactions in SQLite, and lets the user review and label transactions. The browser client uses TypeScript and React. The client reads and writes through the JSON API.
+Budget is a budgeting app for one household. It runs on a home server or a personal computer. It imports bank CSV files, stores transactions in SQLite, and lets each user review and label transactions. The browser client uses TypeScript and React. The client reads and writes through the JSON API.
 
-Data stays on the machine. Version 0.1 has no cloud service, no multi-user access, and no authentication.
+Data stays on the machine. The app has no cloud service. Cloudflare Access guards the public URL. Each user has a personal space. The household has one shared space.
 
 ## Definitions
 
@@ -17,6 +17,8 @@ Data stays on the machine. Version 0.1 has no cloud service, no multi-user acces
 - **Budget:** a monthly spending limit for one label.
 - **Statement period:** the start and end date of one import.
 - **Import:** one recorded CSV file and its metadata.
+- **User:** one person who signs in with one or more email addresses.
+- **Space:** a group of accounts, labels, and budgets. A space is personal or shared.
 - **Web client:** the browser application that reads and writes through the JSON API.
 
 ## Import
@@ -85,6 +87,16 @@ Data stays on the machine. Version 0.1 has no cloud service, no multi-user acces
 - **ACC-1** The user can create an account with a name, type (chequing, savings, credit card), and currency. Account creation is manual.
 - **ACC-2** Every transaction belongs to one account and inherits its currency. Account deletion is not in scope.
 
+## Users and spaces
+
+- **SPC-1** The server maps each verified email address to one user. A user can have more than one email address.
+- **SPC-2** Each user has one personal space. All users are members of one shared space.
+- **SPC-3** An account, a label, and a budget belong to exactly one space. A transaction belongs to the space of its account.
+- **SPC-4** A user sees only the spaces of that user. A request for another space returns HTTP 404.
+- **SPC-5** An account name and a label name are unique inside one space. The same name can exist in two spaces.
+- **SPC-6** A personal account cannot use a shared label. A shared account cannot use a personal label.
+- **SPC-7** The client keeps the active space in the URL. A reload keeps the space. The header has a space switcher.
+
 ## Data safety
 
 - **DAT-1** The user can export all transactions to CSV. The default export omits deleted rows. A flag includes them.
@@ -92,7 +104,7 @@ Data stays on the machine. Version 0.1 has no cloud service, no multi-user acces
 
 ## Non-functional
 
-- **NFR-1** Personal use only: one user and one server process. The server binds to localhost by default. The user can bind a LAN or Tailscale address. The app has no authentication. A browser mutation with an `Origin` header must have a same-origin host.
+- **NFR-1** Household use: two users and one server process. The server binds to localhost by default. The user can bind a LAN or Tailscale address. Cloudflare Access verifies the user, or the bind address limits access. A browser mutation with an `Origin` header must have a same-origin host.
 - **NFR-2** Go server. React and TypeScript client. SQLite in WAL mode.
 - **NFR-3** An API response for 100 transactions from a set of 10,000 completes in under one second. The measurement is the HTTP handler time.
 - **NFR-4** No network calls, no telemetry, and no CDN. The app serves all scripts and styles from its own origin. The Go binary embeds the built client.
@@ -123,4 +135,4 @@ The database has no unique index on `external_id` or on the transaction rows. Th
 
 Automatic download adds row dedupe. The Amex `Reference` is the dedupe key, after a check that the reference survives a second download. A BMO profile needs its own sign rule.
 
-Envelope budgets with rollover, charts, transfers, a mobile app, multi-user access, currency conversion, and public internet exposure are out of scope.
+Envelope budgets with rollover, charts, transfers, a mobile app, more than two users, currency conversion, and public internet exposure are out of scope. Per-member permissions and a split of shared expenses are also out of scope.
