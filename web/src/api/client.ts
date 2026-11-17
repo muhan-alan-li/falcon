@@ -8,6 +8,7 @@ import type {
   ImportRecord,
   Label,
   LabelWithCount,
+  Session,
   Transaction,
   TransactionCreate,
   TransactionPage,
@@ -110,13 +111,19 @@ function transactionQuery(query: TransactionQuery): string {
 }
 
 export const api = {
-  listAccounts(signal?: AbortSignal): Promise<Account[]> {
-    return request<{ accounts: Account[] }>("/accounts", { signal }).then(
-      (body) => body.accounts,
-    );
+  me(signal?: AbortSignal): Promise<Session> {
+    return request<Session>("/auth/me", { signal });
+  },
+
+  listAccounts(spaceId: number, signal?: AbortSignal): Promise<Account[]> {
+    return request<{ accounts: Account[] }>(
+      "/accounts" + toQuery({ space_id: spaceId }),
+      { signal },
+    ).then((body) => body.accounts);
   },
 
   createAccount(input: {
+    space_id: number;
     name: string;
     type: AccountType;
     currency: string;
@@ -134,16 +141,17 @@ export const api = {
     );
   },
 
-  listLabels(signal?: AbortSignal): Promise<LabelWithCount[]> {
-    return request<{ labels: LabelWithCount[] }>("/labels", { signal }).then(
-      (body) => body.labels,
-    );
+  listLabels(spaceId: number, signal?: AbortSignal): Promise<LabelWithCount[]> {
+    return request<{ labels: LabelWithCount[] }>(
+      "/labels" + toQuery({ space_id: spaceId }),
+      { signal },
+    ).then((body) => body.labels);
   },
 
-  createLabel(name: string): Promise<Label> {
+  createLabel(name: string, spaceId: number): Promise<Label> {
     return request<Label>("/labels", {
       method: "POST",
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, space_id: spaceId }),
     });
   },
 
@@ -191,15 +199,23 @@ export const api = {
     });
   },
 
-  dashboard(month?: string, accountId?: number, signal?: AbortSignal): Promise<Dashboard> {
+  dashboard(
+    spaceId: number,
+    month?: string,
+    accountId?: number,
+    signal?: AbortSignal,
+  ): Promise<Dashboard> {
     return request<Dashboard>(
-      "/dashboard" + toQuery({ month, account_id: accountId }),
+      "/dashboard" + toQuery({ space_id: spaceId, month, account_id: accountId }),
       { signal },
     );
   },
 
-  listBudgets(signal?: AbortSignal): Promise<Budget[]> {
-    return request<{ budgets: Budget[] }>("/budgets", { signal }).then((body) => body.budgets);
+  listBudgets(spaceId: number, signal?: AbortSignal): Promise<Budget[]> {
+    return request<{ budgets: Budget[] }>(
+      "/budgets" + toQuery({ space_id: spaceId }),
+      { signal },
+    ).then((body) => body.budgets);
   },
 
   setBudget(labelId: number, amountMinor: number): Promise<Budget> {
@@ -213,10 +229,11 @@ export const api = {
     return request<void>(`/budgets/${labelId}`, { method: "DELETE" });
   },
 
-  listImports(signal?: AbortSignal): Promise<ImportRecord[]> {
-    return request<{ imports: ImportRecord[] }>("/imports", { signal }).then(
-      (body) => body.imports,
-    );
+  listImports(spaceId: number, signal?: AbortSignal): Promise<ImportRecord[]> {
+    return request<{ imports: ImportRecord[] }>(
+      "/imports" + toQuery({ space_id: spaceId }),
+      { signal },
+    ).then((body) => body.imports);
   },
 
   importStatement(input: {

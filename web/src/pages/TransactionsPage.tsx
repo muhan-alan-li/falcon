@@ -8,6 +8,7 @@ import { TransactionTable } from "../components/TransactionTable";
 import { useBestFitLimit } from "../hooks/useBestFitLimit";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useQuery } from "../hooks/useQuery";
+import { useSpaceId } from "../hooks/useSpaceId";
 import {
   effectiveLimit,
   filtersToSearch,
@@ -19,6 +20,7 @@ import {
 
 export function TransactionsPage() {
   useDocumentTitle("Transactions");
+  const spaceId = useSpaceId();
   const [params, setParams] = useSearchParams();
   const filters = useMemo(() => parseFilters(params), [params]);
   const offsetRaw = params.get("offset") ?? "";
@@ -29,8 +31,14 @@ export function TransactionsPage() {
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [dataVersion, setDataVersion] = useState(0);
 
-  const accounts = useQuery((signal) => api.listAccounts(signal), []);
-  const labels = useQuery((signal) => api.listLabels(signal), []);
+  const accounts = useQuery(
+    (signal) => api.listAccounts(spaceId, signal),
+    [spaceId],
+  );
+  const labels = useQuery(
+    (signal) => api.listLabels(spaceId, signal),
+    [spaceId],
+  );
   const filterKey = filtersToSearch(filters, offset).toString();
 
   const fitLimit = useBestFitLimit(
@@ -43,8 +51,9 @@ export function TransactionsPage() {
   const limit = effectiveLimit(filters, fitLimit);
 
   const pageQuery = useQuery(
-    (signal) => api.listTransactions(toApiQuery(filters, offset, limit), signal),
-    [filterKey, limit],
+    (signal) =>
+      api.listTransactions(toApiQuery(filters, offset, limit, spaceId), signal),
+    [filterKey, limit, spaceId],
   );
 
   useEffect(() => {
@@ -117,7 +126,7 @@ export function TransactionsPage() {
       <PageHead
         title="Transactions"
         actions={
-          <Link to="/transactions/new" className="btn btn-primary">
+          <Link to={`/s/${spaceId}/transactions/new`} className="btn btn-primary">
             New transaction
           </Link>
         }

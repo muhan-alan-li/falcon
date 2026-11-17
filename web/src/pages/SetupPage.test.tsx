@@ -35,9 +35,9 @@ const budget = {
 
 function renderSetup() {
   return render(
-    <MemoryRouter initialEntries={["/setup"]}>
+    <MemoryRouter initialEntries={["/s/1/setup"]}>
       <Routes>
-        <Route path="/setup" element={<SetupPage />} />
+        <Route path="/s/:spaceId/setup" element={<SetupPage />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -54,13 +54,13 @@ describe("SetupPage", () => {
       "fetch",
       vi.fn((input: RequestInfo | URL) => {
         const url = String(input);
-        if (url.endsWith("/api/v1/accounts")) {
+        if (url.includes("/api/v1/accounts")) {
           return json({ accounts: [account] });
         }
-        if (url.endsWith("/api/v1/labels")) {
+        if (url.includes("/api/v1/labels")) {
           return json({ labels: [label] });
         }
-        if (url.endsWith("/api/v1/budgets")) {
+        if (url.includes("/api/v1/budgets")) {
           return json({ budgets: [budget] });
         }
         return json({ error: { code: "not_found", message: "not found" } });
@@ -79,13 +79,13 @@ describe("SetupPage", () => {
   it("sends a DELETE request for a blank budget input when the user saves", async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url.endsWith("/api/v1/accounts")) {
+      if (url.includes("/api/v1/accounts")) {
         return json({ accounts: [account] });
       }
-      if (url.endsWith("/api/v1/labels")) {
+      if (url.includes("/api/v1/labels")) {
         return json({ labels: [label] });
       }
-      if (url.endsWith("/api/v1/budgets") && (!init || init.method === undefined)) {
+      if (url.includes("/api/v1/budgets") && (!init || init.method === undefined)) {
         return json({ budgets: [budget] });
       }
       if (url.endsWith("/api/v1/budgets/1") && init?.method === "DELETE") {
@@ -112,13 +112,13 @@ describe("SetupPage", () => {
   it("sends a PUT request with the parsed minor amount for a non-blank budget input", async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url.endsWith("/api/v1/accounts")) {
+      if (url.includes("/api/v1/accounts")) {
         return json({ accounts: [account] });
       }
-      if (url.endsWith("/api/v1/labels")) {
+      if (url.includes("/api/v1/labels")) {
         return json({ labels: [label] });
       }
-      if (url.endsWith("/api/v1/budgets") && (!init || init.method === undefined)) {
+      if (url.includes("/api/v1/budgets") && (!init || init.method === undefined)) {
         return json({ budgets: [] });
       }
       if (url.endsWith("/api/v1/budgets/1") && init?.method === "PUT") {
@@ -149,14 +149,14 @@ describe("SetupPage", () => {
     let labelCalls = 0;
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url.endsWith("/api/v1/accounts")) {
+      if (url.includes("/api/v1/accounts")) {
         return json({ accounts: [account] });
       }
-      if (url.endsWith("/api/v1/labels") && init?.method === undefined) {
+      if (url.includes("/api/v1/labels") && init?.method === undefined) {
         labelCalls += 1;
         return json({ labels: [label] });
       }
-      if (url.endsWith("/api/v1/budgets") && init?.method === undefined) {
+      if (url.includes("/api/v1/budgets") && init?.method === undefined) {
         return json({ budgets: [budget] });
       }
       if (url.endsWith("/api/v1/labels/1") && init?.method === "PATCH") {

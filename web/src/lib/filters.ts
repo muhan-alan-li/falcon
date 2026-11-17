@@ -127,8 +127,10 @@ export function toApiQuery(
   filters: TransactionFilters,
   offset: number,
   limit: number,
+  spaceId: number,
 ): TransactionQuery {
   const query: TransactionQuery = {
+    space_id: spaceId,
     limit,
     offset,
     sort: filters.sort,

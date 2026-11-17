@@ -62,7 +62,7 @@ function renderDashboard(path: string) {
   render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/s/:spaceId/dashboard" element={<DashboardPage />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -82,7 +82,7 @@ describe("DashboardPage", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    renderDashboard("/dashboard");
+    renderDashboard("/s/1/dashboard");
 
     expect(screen.getByText(/Loading dashboard/)).toBeInTheDocument();
     expect(await screen.findByText("Groceries")).toBeInTheDocument();
@@ -104,7 +104,7 @@ describe("DashboardPage", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    renderDashboard("/dashboard");
+    renderDashboard("/s/1/dashboard");
 
     expect(await screen.findByText("Overview")).toBeInTheDocument();
     expect(await screen.findByText("October 2026")).toBeInTheDocument();
@@ -142,7 +142,7 @@ describe("DashboardPage", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    renderDashboard("/dashboard?month=2026-10&account_id=1");
+    renderDashboard("/s/1/dashboard?month=2026-10&account_id=1");
 
     expect(await screen.findByText("October 2026")).toBeInTheDocument();
 
@@ -165,7 +165,7 @@ describe("DashboardPage", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    renderDashboard("/dashboard?month=2026-10");
+    renderDashboard("/s/1/dashboard?month=2026-10");
 
     const monthInput = await screen.findByDisplayValue("2026-10");
     fireEvent.change(monthInput, { target: { value: "2026-09" } });

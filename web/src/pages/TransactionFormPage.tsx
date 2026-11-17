@@ -7,6 +7,7 @@ import { Notice } from "../components/Notice";
 import { PageHead } from "../components/PageHead";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useQuery } from "../hooks/useQuery";
+import { useSpaceId } from "../hooks/useSpaceId";
 import { formatMinor, parseMoneyInput } from "../lib/money";
 import { currentDate } from "../lib/period";
 
@@ -18,9 +19,16 @@ export function TransactionFormPage({ mode }: TransactionFormPageProps) {
   const title = mode === "new" ? "New transaction" : "Edit transaction";
   useDocumentTitle(title);
   const { id } = useParams();
+  const spaceId = useSpaceId();
   const numericId = id !== undefined && /^\d+$/.test(id) ? Number(id) : null;
-  const accounts = useQuery((signal) => api.listAccounts(signal), []);
-  const labels = useQuery((signal) => api.listLabels(signal), []);
+  const accounts = useQuery(
+    (signal) => api.listAccounts(spaceId, signal),
+    [spaceId],
+  );
+  const labels = useQuery(
+    (signal) => api.listLabels(spaceId, signal),
+    [spaceId],
+  );
   const transaction = useQuery(
     (signal) =>
       mode === "edit" && numericId !== null
@@ -49,6 +57,7 @@ export function TransactionFormPage({ mode }: TransactionFormPageProps) {
         <TransactionForm
           key={mode === "edit" ? transaction.data?.id ?? "edit" : "new"}
           mode={mode}
+          spaceId={spaceId}
           transaction={transaction.data ?? null}
           accounts={accounts.data ?? []}
           labels={labels.data ?? []}
@@ -60,6 +69,7 @@ export function TransactionFormPage({ mode }: TransactionFormPageProps) {
 
 interface TransactionFormProps {
   mode: "new" | "edit";
+  spaceId: number;
   transaction: Transaction | null;
   accounts: Account[];
   labels: LabelWithCount[];
@@ -67,6 +77,7 @@ interface TransactionFormProps {
 
 function TransactionForm({
   mode,
+  spaceId,
   transaction,
   accounts,
   labels,
@@ -134,7 +145,7 @@ function TransactionForm({
           excluded,
         });
       }
-      navigate("/transactions", { replace: true });
+      navigate(`/s/${spaceId}/transactions`, { replace: true });
     } catch (cause) {
       setError(apiErrorMessage(cause));
     } finally {
@@ -147,7 +158,8 @@ function TransactionForm({
       {error ? <Notice>{error}</Notice> : null}
       {accounts.length === 0 ? (
         <Notice>
-          Create an account before you add a transaction. <Link to="/setup">Open accounts</Link>.
+          Create an account before you add a transaction.{" "}
+          <Link to={`/s/${spaceId}/setup`}>Open accounts</Link>.
         </Notice>
       ) : null}
 
@@ -261,7 +273,7 @@ function TransactionForm({
           <button type="submit" className="btn btn-primary" disabled={saving}>
             {saving ? "Saving…" : "Save transaction"}
           </button>
-          <Link to="/transactions" className="btn btn-secondary">
+          <Link to={`/s/${spaceId}/transactions`} className="btn btn-secondary">
             Cancel
           </Link>
         </div>

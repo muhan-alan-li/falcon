@@ -6,6 +6,7 @@ import { Notice } from "../components/Notice";
 import { PageHead } from "../components/PageHead";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useQuery } from "../hooks/useQuery";
+import { useSpaceId } from "../hooks/useSpaceId";
 import { formatMinor, parseMoneyInput } from "../lib/money";
 
 const TYPE_LABELS: Record<AccountType, string> = {
@@ -22,13 +23,17 @@ interface LabelsAndBudgets {
 export function SetupPage() {
   useDocumentTitle("Setup");
 
-  const accounts = useQuery((signal) => api.listAccounts(signal), []);
+  const spaceId = useSpaceId();
+  const accounts = useQuery(
+    (signal) => api.listAccounts(spaceId, signal),
+    [spaceId],
+  );
   const formats = useQuery((signal) => api.listFormats(signal), []);
   const labelData = useQuery<LabelsAndBudgets>(
     async (signal) => {
       const [labels, budgets] = await Promise.all([
-        api.listLabels(signal),
-        api.listBudgets(signal),
+        api.listLabels(spaceId, signal),
+        api.listBudgets(spaceId, signal),
       ]);
       const budgetMap = new Map<number, number>();
       for (const budget of budgets) {
@@ -36,7 +41,7 @@ export function SetupPage() {
       }
       return { labels, budgets: budgetMap };
     },
-    [],
+    [spaceId],
   );
 
   const [accountName, setAccountName] = useState("");
@@ -84,6 +89,7 @@ export function SetupPage() {
     setAccountSaving(true);
     try {
       await api.createAccount({
+        space_id: spaceId,
         name: accountName,
         type: accountType,
         currency: accountCurrency,
@@ -107,7 +113,7 @@ export function SetupPage() {
     }
     setLabelSaving(true);
     try {
-      await api.createLabel(labelName);
+      await api.createLabel(labelName, spaceId);
       setLabelName("");
       labelData.reload();
     } catch (cause) {

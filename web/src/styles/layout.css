@@ -74,3 +74,25 @@
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
+
+.space-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.space-picker .select {
+  width: auto;
+  min-width: 120px;
+}
+
+@media (max-width: 640px) {
+  .space-picker {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .space-picker .select {
+    flex: 1;
+  }
+}

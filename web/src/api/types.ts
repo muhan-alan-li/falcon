@@ -4,6 +4,7 @@ export type SortOption = "date_desc" | "date_asc" | "amount_desc" | "amount_asc"
 
 export interface Account {
   id: number;
+  space_id: number;
   name: string;
   type: AccountType;
   currency: string;
@@ -18,8 +19,28 @@ export interface Format {
 
 export interface Label {
   id: number;
+  space_id: number;
   name: string;
   created_at: string;
+}
+
+export type SpaceKind = "personal" | "shared";
+
+export interface Space {
+  id: number;
+  kind: SpaceKind;
+  name: string;
+}
+
+export interface User {
+  id: number;
+  name: string;
+  email: string;
+}
+
+export interface Session {
+  user: User;
+  spaces: Space[];
 }
 
 export interface LabelWithCount extends Label {
@@ -57,6 +78,7 @@ export interface TransactionPage {
 }
 
 export interface TransactionQuery {
+  space_id?: number;
   account_id?: number;
   label_id?: number;
   unlabeled?: boolean;

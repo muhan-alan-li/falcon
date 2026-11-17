@@ -37,13 +37,13 @@ const importRecord = {
 function mockApi(post: () => Promise<Response>) {
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (url.endsWith("/api/v1/imports") && init?.method === "POST") {
+    if (url.includes("/api/v1/imports") && init?.method === "POST") {
       return post();
     }
-    if (url.endsWith("/api/v1/imports")) {
+    if (url.includes("/api/v1/imports")) {
       return json({ imports: [importRecord] });
     }
-    if (url.endsWith("/api/v1/accounts")) {
+    if (url.includes("/api/v1/accounts")) {
       return json({ accounts: [account] });
     }
     return json({ error: { code: "not_found", message: "not found" } }, 404);
@@ -59,10 +59,10 @@ function LocationProbe() {
 
 function renderImports() {
   return render(
-    <MemoryRouter initialEntries={["/imports"]}>
+    <MemoryRouter initialEntries={["/s/1/imports"]}>
       <Routes>
-        <Route path="/imports" element={<ImportsPage />} />
-        <Route path="/transactions" element={<LocationProbe />} />
+        <Route path="/s/:spaceId/imports" element={<ImportsPage />} />
+        <Route path="/s/:spaceId/transactions" element={<LocationProbe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -141,7 +141,7 @@ describe("ImportsPage", () => {
 
     expect(
       await screen.findByText(
-        "/transactions?account_id=1&from=2026-10-01&to=2026-10-31",
+        "/s/1/transactions?account_id=1&from=2026-10-01&to=2026-10-31",
       ),
     ).toBeInTheDocument();
 

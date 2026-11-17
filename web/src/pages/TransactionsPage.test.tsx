@@ -80,9 +80,9 @@ describe("TransactionsPage", () => {
     );
 
     render(
-      <MemoryRouter initialEntries={["/transactions"]}>
+      <MemoryRouter initialEntries={["/s/1/transactions"]}>
         <Routes>
-          <Route path="/transactions" element={<TransactionsPage />} />
+          <Route path="/s/:spaceId/transactions" element={<TransactionsPage />} />
         </Routes>
       </MemoryRouter>,
     );

@@ -7,6 +7,7 @@ import { Notice } from "../components/Notice";
 import { PageHead } from "../components/PageHead";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useQuery } from "../hooks/useQuery";
+import { useSpaceId } from "../hooks/useSpaceId";
 import { formatTimestamp } from "../lib/period";
 
 const MAX_FILE_SIZE = 64 * 1024 * 1024;
@@ -64,13 +65,14 @@ function validateUpload(input: {
 export function ImportsPage() {
   useDocumentTitle("Imports");
   const navigate = useNavigate();
+  const spaceId = useSpaceId();
   const data = useQuery(async (signal) => {
     const [imports, accounts] = await Promise.all([
-      api.listImports(signal),
-      api.listAccounts(signal),
+      api.listImports(spaceId, signal),
+      api.listAccounts(spaceId, signal),
     ]);
     return { imports, accounts };
-  }, []);
+  }, [spaceId]);
 
   const [file, setFile] = useState<File | null>(null);
   const [accountId, setAccountId] = useState("");
@@ -119,7 +121,7 @@ export function ImportsPage() {
         periodEnd,
       });
       navigate(
-        `/transactions?account_id=${accountId}&from=${periodStart}&to=${periodEnd}`,
+        `/s/${spaceId}/transactions?account_id=${accountId}&from=${periodStart}&to=${periodEnd}`,
       );
     } catch (cause) {
       setServerError(apiErrorMessage(cause));

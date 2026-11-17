@@ -94,8 +94,10 @@ describe("toApiQuery", () => {
       },
       40,
       20,
+      1,
     );
     expect(query).toEqual({
+      space_id: 1,
       account_id: 2,
       label_id: 3,
       unlabeled: true,
@@ -110,7 +112,8 @@ describe("toApiQuery", () => {
   });
 
   it("omits empty values", () => {
-    expect(toApiQuery(DEFAULT_FILTERS, 0, 20)).toEqual({
+    expect(toApiQuery(DEFAULT_FILTERS, 0, 20, 1)).toEqual({
+      space_id: 1,
       sort: "date_desc",
       limit: 20,
       offset: 0,

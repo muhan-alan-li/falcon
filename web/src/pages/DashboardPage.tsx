@@ -7,6 +7,7 @@ import { Notice } from "../components/Notice";
 import { PageHead } from "../components/PageHead";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useQuery } from "../hooks/useQuery";
+import { useSpaceId } from "../hooks/useSpaceId";
 import { formatMinor } from "../lib/money";
 import {
   currentMonth,
@@ -282,11 +283,13 @@ function PieChart({
 function CategoryBreakdown({
   category,
   month,
+  spaceId,
   accountId,
   onClose,
 }: {
   category: CategorySpend;
   month: string;
+  spaceId: number;
   accountId?: number;
   onClose: () => void;
 }) {
@@ -295,6 +298,7 @@ function CategoryBreakdown({
     (signal) =>
       api.listTransactions(
         {
+          space_id: spaceId,
           account_id: accountId,
           label_id: category.label_id ?? undefined,
           unlabeled: category.label_id === null ? true : undefined,
@@ -306,7 +310,7 @@ function CategoryBreakdown({
         },
         signal,
       ),
-    [category.label_id, month, accountId],
+    [category.label_id, month, spaceId, accountId],
   );
 
   const transactions: Transaction[] = data?.transactions ?? [];
@@ -363,6 +367,7 @@ function CategoryBreakdown({
 export function DashboardPage() {
   useDocumentTitle("Dashboard");
 
+  const spaceId = useSpaceId();
   const [searchParams, setSearchParams] = useSearchParams();
   const monthParam = searchParams.get("month");
   const accountParam = searchParams.get("account_id");
@@ -373,10 +378,13 @@ export function DashboardPage() {
       ? Number(accountParam)
       : undefined;
 
-  const accounts = useQuery((signal) => api.listAccounts(signal), []);
+  const accounts = useQuery(
+    (signal) => api.listAccounts(spaceId, signal),
+    [spaceId],
+  );
   const { data, error, loading } = useQuery(
-    (signal) => api.dashboard(month || undefined, accountId, signal),
-    [month, accountId],
+    (signal) => api.dashboard(spaceId, month || undefined, accountId, signal),
+    [spaceId, month, accountId],
   );
 
   const shownMonth = month || data?.month || currentMonth();
@@ -392,7 +400,7 @@ export function DashboardPage() {
           spends: new Map<number | null, number>(),
         };
       }
-      const result = await api.dashboard(compareMonth, accountId, signal);
+      const result = await api.dashboard(spaceId, compareMonth, accountId, signal);
       return {
         month: compareMonth,
         hasData: result.transaction_count > 0,
@@ -404,7 +412,7 @@ export function DashboardPage() {
         ),
       };
     },
-    [compareMonth, accountId],
+    [compareMonth, spaceId, accountId],
   );
   const previousSpend =
     previous.data &&
@@ -459,7 +467,20 @@ export function DashboardPage() {
 
   useEffect(() => {
     setSelected(null);
-  }, [shownMonth, accountId]);
+  }, [shownMonth, accountId, spaceId]);
+
+  useEffect(() => {
+    const list = accounts.data;
+    if (!list || accountId === undefined) {
+      return;
+    }
+    if (list.some((account) => account.id === accountId)) {
+      return;
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete("account_id");
+    setSearchParams(next, { replace: true });
+  }, [accounts.data, accountId, searchParams, setSearchParams]);
 
   if (loading && !data) {
     return <p className="muted">Loading dashboard…</p>;
@@ -480,10 +501,10 @@ export function DashboardPage() {
         title="Overview"
         actions={
           <>
-            <Link to="/setup" className="btn btn-secondary">
+            <Link to={`/s/${spaceId}/setup`} className="btn btn-secondary">
               Edit setup
             </Link>
-            <Link to="/transactions" className="btn btn-primary">
+            <Link to={`/s/${spaceId}/transactions`} className="btn btn-primary">
               Review transactions
             </Link>
           </>
@@ -574,6 +595,7 @@ export function DashboardPage() {
                     <CategoryBreakdown
                       category={selected}
                       month={shownMonth}
+                      spaceId={spaceId}
                       accountId={accountId}
                       onClose={() => setSelected(null)}
                     />
