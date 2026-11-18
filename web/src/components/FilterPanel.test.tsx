@@ -8,7 +8,7 @@ afterEach(() => {
 });
 
 describe("FilterPanel", () => {
-  it("applies the unlabeled filter from the main row", () => {
+  it("applies the unlabeled option from the label filter", () => {
     const onApply = vi.fn();
     render(
       <FilterPanel
@@ -20,11 +20,36 @@ describe("FilterPanel", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("checkbox", { name: "Unlabeled only" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Label" }), {
+      target: { value: "unlabeled" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 
     expect(onApply).toHaveBeenCalledWith(
-      expect.objectContaining({ unlabeled: true }),
+      expect.objectContaining({ labelId: "unlabeled" }),
     );
+  });
+
+  it("does not show the removed filter controls", () => {
+    const onApply = vi.fn();
+    render(
+      <FilterPanel
+        filters={DEFAULT_FILTERS}
+        accounts={[]}
+        labels={[]}
+        onApply={onApply}
+        onClear={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("checkbox", { name: "Unlabeled only" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("checkbox", { name: "Needs review" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("combobox", { name: "Pending" }),
+    ).not.toBeInTheDocument();
   });
 });

@@ -2,8 +2,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import type { Account, LabelWithCount } from "../api/types";
 import {
   DEFAULT_FILTERS,
+  UNLABELED_FILTER,
   type ExcludedFilter,
-  type PendingFilterValue,
   type TransactionFilters,
 } from "../lib/filters";
 
@@ -75,17 +75,6 @@ export function FilterPanel({
             <option value="amount_asc">Amount, low to high</option>
           </select>
         </label>
-        <label className="check-field">
-          <input
-            type="checkbox"
-            name="unlabeled"
-            value="1"
-            checked={draft.unlabeled}
-            onChange={(event) => update("unlabeled", event.target.checked)}
-            className="checkbox"
-          />
-          Unlabeled only
-        </label>
         <div className="filter-actions">
           <button type="submit" className="btn btn-secondary">
             Apply
@@ -123,6 +112,7 @@ export function FilterPanel({
               className="select"
             >
               <option value="">All labels</option>
+              <option value={UNLABELED_FILTER}>Unlabeled</option>
               {labels.map((label) => (
                 <option key={label.id} value={label.id}>
                   {label.name}
@@ -144,32 +134,6 @@ export function FilterPanel({
               <option value="false">Included</option>
               <option value="true">Excluded</option>
             </select>
-          </label>
-          <label className="field">
-            <span className="field-label">Pending</span>
-            <select
-              name="pending"
-              value={draft.pending}
-              onChange={(event) =>
-                update("pending", event.target.value as PendingFilterValue)
-              }
-              className="select"
-            >
-              <option value="all">All</option>
-              <option value="posted">Posted</option>
-              <option value="pending">Pending</option>
-            </select>
-          </label>
-          <label className="check-field">
-            <input
-              type="checkbox"
-              name="needs_review"
-              value="1"
-              checked={draft.needsReview}
-              onChange={(event) => update("needsReview", event.target.checked)}
-              className="checkbox"
-            />
-            Needs review
           </label>
           <label className="field">
             <span className="field-label">From</span>

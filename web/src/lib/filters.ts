@@ -1,16 +1,15 @@
-import type { PendingFilter, SortOption, TransactionQuery } from "../api/types";
+import type { SortOption, TransactionQuery } from "../api/types";
 
 export type PageSizeMode = "fit" | "5" | "10" | "20";
 export type ExcludedFilter = "" | "true" | "false";
-export type PendingFilterValue = PendingFilter;
+
+// The label select uses "unlabeled" for transactions without a label.
+export const UNLABELED_FILTER = "unlabeled";
 
 export interface TransactionFilters {
   accountId: string;
   labelId: string;
-  unlabeled: boolean;
   excluded: ExcludedFilter;
-  pending: PendingFilterValue;
-  needsReview: boolean;
   from: string;
   to: string;
   q: string;
@@ -22,10 +21,7 @@ export interface TransactionFilters {
 export const DEFAULT_FILTERS: TransactionFilters = {
   accountId: "",
   labelId: "",
-  unlabeled: false,
   excluded: "",
-  pending: "all",
-  needsReview: false,
   from: "",
   to: "",
   q: "",
@@ -46,7 +42,6 @@ const SORT_OPTIONS: SortOption[] = [
 ];
 
 const PAGE_SIZE_OPTIONS: PageSizeMode[] = ["fit", "5", "10", "20"];
-const PENDING_OPTIONS: PendingFilterValue[] = ["all", "posted", "pending"];
 
 function positiveInt(value: string): number | undefined {
   if (!/^\d+$/.test(value)) {
@@ -65,16 +60,17 @@ export function parseFilters(params: URLSearchParams): TransactionFilters {
   const excludedRaw = params.get("excluded");
   const excluded: ExcludedFilter =
     excludedRaw === "true" || excludedRaw === "false" ? excludedRaw : "";
-  const pendingRaw = params.get("pending");
-  const pending =
-    PENDING_OPTIONS.find((option) => option === pendingRaw) ?? "all";
+  const labelIdRaw = params.get("label_id")?.trim() ?? "";
+  const labelId =
+    labelIdRaw !== ""
+      ? labelIdRaw
+      : params.get("unlabeled") === "1"
+        ? UNLABELED_FILTER
+        : "";
   return {
     accountId: params.get("account_id")?.trim() ?? "",
-    labelId: params.get("label_id")?.trim() ?? "",
-    unlabeled: params.get("unlabeled") === "1",
+    labelId,
     excluded,
-    pending,
-    needsReview: params.get("needs_review") === "1",
     from: params.get("from")?.trim() ?? "",
     to: params.get("to")?.trim() ?? "",
     q: params.get("q")?.trim() ?? "",
@@ -92,20 +88,13 @@ export function filtersToSearch(
   if (filters.accountId !== "") {
     params.set("account_id", filters.accountId);
   }
-  if (filters.labelId !== "") {
-    params.set("label_id", filters.labelId);
-  }
-  if (filters.unlabeled) {
+  if (filters.labelId === UNLABELED_FILTER) {
     params.set("unlabeled", "1");
+  } else if (filters.labelId !== "") {
+    params.set("label_id", filters.labelId);
   }
   if (filters.excluded !== "") {
     params.set("excluded", filters.excluded);
-  }
-  if (filters.pending !== "all") {
-    params.set("pending", filters.pending);
-  }
-  if (filters.needsReview) {
-    params.set("needs_review", "1");
   }
   if (filters.from !== "") {
     params.set("from", filters.from);
@@ -160,21 +149,16 @@ export function toApiQuery(
   if (accountId !== undefined) {
     query.account_id = accountId;
   }
-  const labelId = positiveInt(filters.labelId);
-  if (labelId !== undefined) {
-    query.label_id = labelId;
-  }
-  if (filters.unlabeled) {
+  if (filters.labelId === UNLABELED_FILTER) {
     query.unlabeled = true;
+  } else {
+    const labelId = positiveInt(filters.labelId);
+    if (labelId !== undefined) {
+      query.label_id = labelId;
+    }
   }
   if (filters.excluded !== "") {
     query.excluded = filters.excluded === "true";
-  }
-  if (filters.pending !== "all") {
-    query.pending = filters.pending;
-  }
-  if (filters.needsReview) {
-    query.needs_review = true;
   }
   if (filters.from !== "") {
     query.from = filters.from;
@@ -192,10 +176,7 @@ export function hasActiveFilters(filters: TransactionFilters): boolean {
   return (
     filters.accountId !== "" ||
     filters.labelId !== "" ||
-    filters.unlabeled ||
     filters.excluded !== "" ||
-    filters.pending !== "all" ||
-    filters.needsReview ||
     filters.from !== "" ||
     filters.to !== "" ||
     filters.q !== "" ||

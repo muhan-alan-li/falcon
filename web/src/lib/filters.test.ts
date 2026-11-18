@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_FILTERS,
+  UNLABELED_FILTER,
   effectiveLimit,
   filtersToSearch,
   hasActiveFilters,
@@ -17,16 +18,13 @@ describe("parseFilters", () => {
   it("reads the filter values", () => {
     const filters = parseFilters(
       new URLSearchParams(
-        "account_id=2&label_id=3&unlabeled=1&excluded=true&pending=pending&needs_review=1&from=2026-10-01&to=2026-10-31&q=store&sort=amount_asc&page_size=10&select=1",
+        "account_id=2&label_id=3&excluded=true&from=2026-10-01&to=2026-10-31&q=store&sort=amount_asc&page_size=10&select=1",
       ),
     );
     expect(filters).toEqual({
       accountId: "2",
       labelId: "3",
-      unlabeled: true,
       excluded: "true",
-      pending: "pending",
-      needsReview: true,
       from: "2026-10-01",
       to: "2026-10-31",
       q: "store",
@@ -38,21 +36,17 @@ describe("parseFilters", () => {
 
   it("ignores an unknown sort and page size", () => {
     const filters = parseFilters(
-      new URLSearchParams("sort=bad&page_size=1000&excluded=maybe&pending=bad"),
+      new URLSearchParams("sort=bad&page_size=1000&excluded=maybe"),
     );
     expect(filters.sort).toBe("date_desc");
     expect(filters.pageSize).toBe("fit");
     expect(filters.excluded).toBe("");
-    expect(filters.pending).toBe("all");
-    expect(filters.needsReview).toBe(false);
   });
 
-  it("reads pending posted and needs review values", () => {
-    const filters = parseFilters(
-      new URLSearchParams("pending=posted&needs_review=1"),
+  it("reads the unlabeled URL value into the label filter", () => {
+    expect(parseFilters(new URLSearchParams("unlabeled=1")).labelId).toBe(
+      UNLABELED_FILTER,
     );
-    expect(filters.pending).toBe("posted");
-    expect(filters.needsReview).toBe(true);
   });
 });
 
@@ -66,19 +60,24 @@ describe("filtersToSearch", () => {
       {
         ...DEFAULT_FILTERS,
         q: "store",
-        pending: "pending",
-        needsReview: true,
         pageSize: "10",
         select: true,
       },
       20,
     );
     expect(params.get("q")).toBe("store");
-    expect(params.get("pending")).toBe("pending");
-    expect(params.get("needs_review")).toBe("1");
     expect(params.get("page_size")).toBe("10");
     expect(params.get("select")).toBe("1");
     expect(params.get("offset")).toBe("20");
+  });
+
+  it("writes the unlabeled filter as a URL flag", () => {
+    const params = filtersToSearch(
+      { ...DEFAULT_FILTERS, labelId: UNLABELED_FILTER },
+      0,
+    );
+    expect(params.get("unlabeled")).toBe("1");
+    expect(params.get("label_id")).toBeNull();
   });
 });
 
@@ -101,10 +100,7 @@ describe("toApiQuery", () => {
         ...DEFAULT_FILTERS,
         accountId: "2",
         labelId: "3",
-        unlabeled: true,
         excluded: "false",
-        pending: "pending",
-        needsReview: true,
         from: "2026-10-01",
         to: "2026-10-31",
         q: "store",
@@ -118,16 +114,29 @@ describe("toApiQuery", () => {
       user_id: 1,
       account_id: 2,
       label_id: 3,
-      unlabeled: true,
       excluded: false,
-      pending: "pending",
-      needs_review: true,
       from: "2026-10-01",
       to: "2026-10-31",
       q: "store",
       sort: "amount_desc",
       limit: 20,
       offset: 40,
+    });
+  });
+
+  it("maps the unlabeled filter to an API flag", () => {
+    const query = toApiQuery(
+      { ...DEFAULT_FILTERS, labelId: UNLABELED_FILTER },
+      0,
+      20,
+      1,
+    );
+    expect(query).toEqual({
+      user_id: 1,
+      unlabeled: true,
+      sort: "date_desc",
+      limit: 20,
+      offset: 0,
     });
   });
 
@@ -148,12 +157,10 @@ describe("hasActiveFilters", () => {
     expect(hasActiveFilters({ ...DEFAULT_FILTERS, sort: "date_asc" })).toBe(
       true,
     );
-    expect(hasActiveFilters({ ...DEFAULT_FILTERS, pending: "posted" })).toBe(
-      true,
-    );
-    expect(hasActiveFilters({ ...DEFAULT_FILTERS, needsReview: true })).toBe(
-      true,
-    );
+    expect(hasActiveFilters({ ...DEFAULT_FILTERS, labelId: "3" })).toBe(true);
+    expect(
+      hasActiveFilters({ ...DEFAULT_FILTERS, labelId: UNLABELED_FILTER }),
+    ).toBe(true);
   });
 });
 
