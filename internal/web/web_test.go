@@ -78,6 +78,18 @@ func TestAssetsAreImmutable(t *testing.T) {
 	}
 }
 
+func TestFaviconIsServed(t *testing.T) {
+	for _, target := range []string{"/favicon.svg", "/favicon.ico", "/apple-touch-icon.png"} {
+		rec := request(t, http.MethodGet, target)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: want 200, got %d", target, rec.Code)
+		}
+		if rec.Body.Len() == 0 {
+			t.Fatalf("%s: body is empty", target)
+		}
+	}
+}
+
 func TestMissingAssetIsNotFound(t *testing.T) {
 	for _, target := range []string{"/assets", "/assets/missing.js"} {
 		rec := request(t, http.MethodGet, target)
