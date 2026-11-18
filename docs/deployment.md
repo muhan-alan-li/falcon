@@ -1,7 +1,7 @@
 # Deployment
 
-This doc describes the Cloudflare Tunnel setup. The design is in
-`docs/design-family-access.md`.
+This doc describes the Cloudflare Tunnel setup. The app uses users and per-user data.
+The API contract is in `docs/api.md`.
 
 ## How it works
 
@@ -20,7 +20,8 @@ Browser ── HTTPS ──> Cloudflare (<HOST>)
 - Cloudflare checks the Google sign-in against the allow-list. Cloudflare
   adds a signed token to every request that passes.
 - The Go server verifies the token. A request without a valid token returns
-  HTTP 401.
+  HTTP 401. The Plaid webhook is the only exception. See the version 0.2
+  section below.
 - The `budget` CLI commands read the database directly. They need no token.
 
 ## Requirements
@@ -147,6 +148,26 @@ Browser ── HTTPS ──> Cloudflare (<HOST>)
 - The same URL in a browser asks for the Google sign-in and then shows the app.
 - A CLI tool on the server keeps working, because it talks to the database
   directly, not over HTTP.
+
+## Version 0.2: Plaid
+
+- Add these settings to `~/budget/.env`:
+  - `BUDGET_PLAID_ENABLED=1`
+  - `BUDGET_PLAID_ENV=production`
+  - `BUDGET_PLAID_CLIENT_ID`
+  - `BUDGET_PLAID_SECRET`
+  - `BUDGET_PLAID_WEBHOOK_URL`
+  - `BUDGET_PLAID_REDIRECT_URI`
+  - `BUDGET_PLAID_TOKEN_KEY`
+  - `BUDGET_PLAID_MAX_ITEMS=2`
+- Keep `BUDGET_PLAID_ENABLED=0` until the Cloudflare bypass works.
+- Create a second Access application for `<HOST>` with path `/api/v1/plaid/webhook`. Use a Bypass policy for Everyone.
+- Keep Access on every other path and method. The Go server also enforces POST on the webhook route.
+- The Go server verifies the Plaid JWT and body hash.
+- The app sends the webhook URL in `/link/token/create`. A Dashboard webhook is not necessary for Transactions. Set the redirect URI only if OAuth is enabled.
+- Back up the token key separately from the database. Restore the key before the database.
+- To roll back, set `BUDGET_PLAID_ENABLED=0` and restart. Keep the Plaid tables.
+- Check that the webhook path is reachable and rejects a bad JWT. Check that every other route still returns HTTP 401 without an Access token.
 
 ## Local development
 
