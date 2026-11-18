@@ -3,9 +3,11 @@ package domain
 import "errors"
 
 var (
-	ErrNotFound   = errors.New("not found")
-	ErrConflict   = errors.New("conflict")
-	ErrValidation = errors.New("validation")
+	ErrNotFound           = errors.New("not found")
+	ErrConflict           = errors.New("conflict")
+	ErrValidation         = errors.New("validation")
+	ErrPlaidAccountLinked = errors.New("plaid account linked")
+	ErrPlaidInactive      = errors.New("plaid item is not active")
 )
 
 // ValidationError names the field that failed a rule.

@@ -194,7 +194,17 @@ func parseRSAKey(n, e string) (*rsa.PublicKey, error) {
 // true, a request with no token passes as a local development request. A
 // request with a token must always carry a valid token, also in development.
 func Guard(next http.Handler, v *Verifier, devTrustLocal bool) http.Handler {
+	return GuardExempt(next, v, devTrustLocal, "", "")
+}
+
+// GuardExempt is like Guard but skips access checks for requests that match the
+// exact method and path.
+func GuardExempt(next http.Handler, v *Verifier, devTrustLocal bool, method, path string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if method != "" && path != "" && r.Method == method && r.URL.Path == path {
+			next.ServeHTTP(w, r)
+			return
+		}
 		raw := r.Header.Get(HeaderName)
 		if raw == "" && devTrustLocal {
 			next.ServeHTTP(w, r)

@@ -229,3 +229,23 @@ func bigEndian(n int) []byte {
 	}
 	return out
 }
+
+func TestGuardExemptWebhook(t *testing.T) {
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	handler := GuardExempt(next, NewVerifier("team.example.com", "aud"), false, http.MethodPost, "/api/v1/plaid/webhook")
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/plaid/webhook", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("webhook want 200 got %d", rec.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/transactions", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("other route want 401 got %d", rec.Code)
+	}
+}

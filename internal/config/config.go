@@ -1,14 +1,20 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 )
 
 const (
 	DefaultDataDir = "./data"
 	DefaultAddr    = "127.0.0.1:8080"
+
+	DefaultPlaidSyncInterval = 6 * time.Hour
+	DefaultPlaidMaxItems     = 2
 )
 
 type Config struct {
@@ -25,6 +31,17 @@ type Config struct {
 	// DevUserEmail is the user for a request with no Access token.
 	// Development only. The value comes from BUDGET_DEV_USER.
 	DevUserEmail string
+
+	// Plaid settings.
+	PlaidEnabled      bool
+	PlaidEnv          string
+	PlaidClientID     string
+	PlaidSecret       string
+	PlaidWebhookURL   string
+	PlaidRedirectURI  string
+	PlaidTokenKey     string
+	PlaidSyncInterval time.Duration
+	PlaidMaxItems     int
 }
 
 // Load reads the configuration from the environment.
@@ -36,7 +53,41 @@ func Load() Config {
 		AccessAudience:   os.Getenv("BUDGET_ACCESS_AUDIENCE"),
 		DevTrustLocal:    envBool("BUDGET_DEV_TRUST_LOCAL"),
 		DevUserEmail:     os.Getenv("BUDGET_DEV_USER"),
+
+		PlaidEnabled:      envBool("BUDGET_PLAID_ENABLED"),
+		PlaidEnv:          strings.TrimSpace(os.Getenv("BUDGET_PLAID_ENV")),
+		PlaidClientID:     strings.TrimSpace(os.Getenv("BUDGET_PLAID_CLIENT_ID")),
+		PlaidSecret:       strings.TrimSpace(os.Getenv("BUDGET_PLAID_SECRET")),
+		PlaidWebhookURL:   strings.TrimSpace(os.Getenv("BUDGET_PLAID_WEBHOOK_URL")),
+		PlaidRedirectURI:  strings.TrimSpace(os.Getenv("BUDGET_PLAID_REDIRECT_URI")),
+		PlaidTokenKey:     strings.TrimSpace(os.Getenv("BUDGET_PLAID_TOKEN_KEY")),
+		PlaidSyncInterval: plaidSyncInterval(),
+		PlaidMaxItems:     plaidMaxItems(),
 	}
+}
+
+func plaidMaxItems() int {
+	v := strings.TrimSpace(os.Getenv("BUDGET_PLAID_MAX_ITEMS"))
+	if v == "" {
+		return DefaultPlaidMaxItems
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
+}
+
+func plaidSyncInterval() time.Duration {
+	v := strings.TrimSpace(os.Getenv("BUDGET_PLAID_SYNC_INTERVAL"))
+	if v == "" {
+		return DefaultPlaidSyncInterval
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		return 0
+	}
+	return d
 }
 
 func envOr(key, fallback string) string {
@@ -47,7 +98,7 @@ func envOr(key, fallback string) string {
 }
 
 func envBool(key string) bool {
-	v := strings.ToLower(os.Getenv(key))
+	v := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
 	return v == "1" || v == "true" || v == "yes"
 }
 
@@ -61,6 +112,47 @@ func (c Config) EnsureDirs() error {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// PlaidBaseURL returns the Plaid API base URL for the configured environment.
+func (c Config) PlaidBaseURL() string {
+	switch c.PlaidEnv {
+	case "sandbox":
+		return "https://sandbox.plaid.com"
+	case "production":
+		return "https://production.plaid.com"
+	default:
+		return ""
+	}
+}
+
+// PlaidConfigured reports whether the Plaid configuration is complete.
+// It returns nil when Plaid is not enabled.
+func (c Config) PlaidConfigured() error {
+	if !c.PlaidEnabled {
+		return nil
+	}
+	switch c.PlaidEnv {
+	case "sandbox", "production":
+	default:
+		return fmt.Errorf("plaid environment must be sandbox or production")
+	}
+	if c.PlaidClientID == "" {
+		return fmt.Errorf("plaid client id is required")
+	}
+	if c.PlaidSecret == "" {
+		return fmt.Errorf("plaid secret is required")
+	}
+	if c.PlaidTokenKey == "" {
+		return fmt.Errorf("plaid token key is required")
+	}
+	if c.PlaidSyncInterval <= 0 {
+		return fmt.Errorf("plaid sync interval must be greater than zero")
+	}
+	if c.PlaidMaxItems <= 0 {
+		return fmt.Errorf("plaid max items must be greater than zero")
 	}
 	return nil
 }
