@@ -41,13 +41,13 @@ func (s *Store) GetImport(ctx context.Context, id int64) (domain.Import, error) 
 		`SELECT `+importColumns+` FROM imports WHERE id = ?`, id))
 }
 
-// ListImports returns the imports of one space. A zero spaceID returns all.
-func (s *Store) ListImports(ctx context.Context, spaceID int64) ([]domain.Import, error) {
+// ListImports returns the imports of one user. A zero userID returns all.
+func (s *Store) ListImports(ctx context.Context, userID int64) ([]domain.Import, error) {
 	query := `SELECT ` + importColumns + ` FROM imports`
 	args := []any{}
-	if spaceID > 0 {
-		query += ` WHERE account_id IN (SELECT id FROM accounts WHERE space_id = ?)`
-		args = append(args, spaceID)
+	if userID > 0 {
+		query += ` WHERE account_id IN (SELECT id FROM accounts WHERE user_id = ?)`
+		args = append(args, userID)
 	}
 	query += ` ORDER BY imported_at DESC, id DESC`
 	rows, err := s.DB.QueryContext(ctx, query, args...)
@@ -79,6 +79,18 @@ func (s *Store) CreateImport(ctx context.Context, imp domain.Import, txs []domai
 	}
 	defer tx.Rollback()
 
+	var linked int
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(
+		SELECT 1 FROM plaid_accounts pa
+		WHERE pa.account_id = ?
+	)`, imp.AccountID).Scan(&linked)
+	if err != nil {
+		return 0, mapErr(err)
+	}
+	if linked != 0 {
+		return 0, domain.ErrPlaidAccountLinked
+	}
+
 	importedAt := imp.ImportedAt
 	if importedAt.IsZero() {
 		importedAt = parseNow()
@@ -101,8 +113,8 @@ func (s *Store) CreateImport(ctx context.Context, imp domain.Import, txs []domai
 	stmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO transactions (account_id, external_id, posted_on, transacted_on,
 			amount_minor, currency, payee, memo, label_id, excluded, deleted_at,
-			source_import_id, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, NULL, ?, ?, ?)`)
+			source_import_id, source, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, NULL, ?, 'csv', ?, ?)`)
 	if err != nil {
 		return 0, mapErr(err)
 	}

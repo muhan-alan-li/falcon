@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/muhan-alan-li/falcon/internal/access"
@@ -17,6 +19,7 @@ import (
 	"github.com/muhan-alan-li/falcon/internal/db"
 	"github.com/muhan-alan-li/falcon/internal/domain"
 	"github.com/muhan-alan-li/falcon/internal/importer"
+	"github.com/muhan-alan-li/falcon/internal/plaid"
 )
 
 const maxUploadBytes = 64 << 20
@@ -26,48 +29,99 @@ type Options struct {
 	// DevUserEmail is the user for a request with no Cloudflare Access token.
 	// The server uses it for local development only.
 	DevUserEmail string
+	// Plaid is the Plaid service. The API agent adds the routes that use it.
+	Plaid *plaid.Service
+}
+
+type linkTokenRateLimiter struct {
+	mu          sync.Mutex
+	windowStart time.Time
+	counts      map[int64]int
+}
+
+func newLinkTokenRateLimiter() *linkTokenRateLimiter {
+	return &linkTokenRateLimiter{
+		windowStart: time.Now().UTC().Truncate(time.Minute),
+		counts:      map[int64]int{},
+	}
+}
+
+// Allow reports whether the user can call link-token. It allows 10 calls per minute.
+func (l *linkTokenRateLimiter) Allow(userID int64) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	nowWindow := time.Now().UTC().Truncate(time.Minute)
+	if nowWindow.After(l.windowStart) {
+		l.windowStart = nowWindow
+		l.counts = map[int64]int{}
+	}
+	c := l.counts[userID]
+	if c >= 10 {
+		return false
+	}
+	l.counts[userID] = c + 1
+	return true
 }
 
 type api struct {
-	st           *db.Store
-	devUserEmail string
+	st            *db.Store
+	devUserEmail  string
+	plaid         *plaid.Service
+	linkTokenRate *linkTokenRateLimiter
 }
 
 type userKey struct{}
 
 // New returns the API handler. It serves paths that start with /api/v1.
 func New(st *db.Store, opts Options) http.Handler {
-	a := &api{st: st, devUserEmail: opts.DevUserEmail}
+	a := &api{st: st, devUserEmail: opts.DevUserEmail, plaid: opts.Plaid, linkTokenRate: newLinkTokenRateLimiter()}
 	r := chi.NewRouter()
-	r.Use(a.withUser)
 
-	r.Get("/api/v1/health", a.health)
-	r.Get("/api/v1/auth/me", a.me)
+	// Webhook has no user session, no Access token check done here, no same-origin check.
+	r.Post("/api/v1/plaid/webhook", a.plaidWebhook)
 
-	r.Get("/api/v1/accounts", a.listAccounts)
-	r.Post("/api/v1/accounts", a.createAccount)
+	r.Group(func(r chi.Router) {
+		r.Use(a.withUser)
 
-	r.Get("/api/v1/formats", a.listFormats)
+		r.Get("/api/v1/health", a.health)
+		r.Get("/api/v1/auth/me", a.me)
 
-	r.Get("/api/v1/labels", a.listLabels)
-	r.Post("/api/v1/labels", a.createLabel)
-	r.Patch("/api/v1/labels/{id}", a.renameLabel)
-	r.Delete("/api/v1/labels/{id}", a.deleteLabel)
+		r.Get("/api/v1/accounts", a.listAccounts)
+		r.Post("/api/v1/accounts", a.createAccount)
 
-	r.Get("/api/v1/transactions", a.listTransactions)
-	r.Post("/api/v1/transactions", a.createTransaction)
-	r.Get("/api/v1/transactions/export.csv", a.exportTransactionsCSV)
-	r.Post("/api/v1/transactions/bulk-delete", a.bulkDeleteTransactions)
-	r.Get("/api/v1/transactions/{id}", a.getTransaction)
-	r.Patch("/api/v1/transactions/{id}", a.patchTransaction)
-	r.Delete("/api/v1/transactions/{id}", a.deleteTransaction)
+		r.Get("/api/v1/formats", a.listFormats)
 
-	r.Get("/api/v1/dashboard", a.dashboard)
-	r.Get("/api/v1/budgets", a.listBudgets)
-	r.Put("/api/v1/budgets/{id}", a.setBudget)
-	r.Delete("/api/v1/budgets/{id}", a.deleteBudget)
-	r.Get("/api/v1/imports", a.listImports)
-	r.Post("/api/v1/imports", a.createImport)
+		r.Get("/api/v1/labels", a.listLabels)
+		r.Post("/api/v1/labels", a.createLabel)
+		r.Patch("/api/v1/labels/{id}", a.renameLabel)
+		r.Delete("/api/v1/labels/{id}", a.deleteLabel)
+
+		r.Get("/api/v1/transactions", a.listTransactions)
+		r.Post("/api/v1/transactions", a.createTransaction)
+		r.Get("/api/v1/transactions/export.csv", a.exportTransactionsCSV)
+		r.Post("/api/v1/transactions/bulk-delete", a.bulkDeleteTransactions)
+		r.Get("/api/v1/transactions/{id}", a.getTransaction)
+		r.Patch("/api/v1/transactions/{id}", a.patchTransaction)
+		r.Delete("/api/v1/transactions/{id}", a.deleteTransaction)
+
+		r.Get("/api/v1/dashboard", a.dashboard)
+		r.Get("/api/v1/dashboard/months", a.dashboardMonths)
+		r.Get("/api/v1/budgets", a.listBudgets)
+		r.Put("/api/v1/budgets/{id}", a.setBudget)
+		r.Delete("/api/v1/budgets/{id}", a.deleteBudget)
+		r.Get("/api/v1/imports", a.listImports)
+		r.Post("/api/v1/imports", a.createImport)
+
+		// Plaid routes (require user session).
+		r.Post("/api/v1/plaid/link-token", a.plaidLinkToken)
+		r.Post("/api/v1/plaid/exchange", a.plaidExchange)
+		r.Get("/api/v1/plaid/items", a.plaidListItems)
+		r.Post("/api/v1/plaid/items/{id}/accounts", a.plaidMapAccounts)
+		r.Post("/api/v1/plaid/items/{id}/update-link", a.plaidUpdateLink)
+		r.Post("/api/v1/plaid/items/{id}/update-complete", a.plaidUpdateComplete)
+		r.Post("/api/v1/plaid/transactions/{id}/resolve", a.plaidResolveTransaction)
+		r.Delete("/api/v1/plaid/items/{id}", a.plaidUnlinkItem)
+	})
 
 	return r
 }
@@ -114,94 +168,114 @@ func (a *api) me(w http.ResponseWriter, r *http.Request) {
 		writeErrorCode(w, http.StatusUnauthorized, "unauthorized", "no user in the request")
 		return
 	}
-	spaces, err := a.st.ListSpaces(r.Context(), user.ID)
+	users, err := a.st.ListUsers(r.Context())
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, domain.Session{User: user, Spaces: spaces})
+	writeJSON(w, http.StatusOK, domain.Session{
+		User:         user,
+		Users:        users,
+		PlaidEnabled: a.plaidAvailable(),
+	})
 }
 
-// readSpace returns the space of a read request. A request with no space_id
-// uses the personal space of the caller. A foreign space returns not found.
-func (a *api) readSpace(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	user, ok := userFrom(r)
+// readUser returns the user scope of a read request. A request with no user_id
+// uses the caller. Any signed-in user can view any user.
+func (a *api) readUser(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	current, ok := userFrom(r)
 	if !ok {
 		writeErrorCode(w, http.StatusUnauthorized, "unauthorized", "no user in the request")
 		return 0, false
 	}
-	raw := strings.TrimSpace(r.URL.Query().Get("space_id"))
+	raw := strings.TrimSpace(r.URL.Query().Get("user_id"))
 	if raw == "" {
-		space, err := a.st.PersonalSpace(r.Context(), user.ID)
-		if err != nil {
-			writeError(w, err)
-			return 0, false
-		}
-		return space.ID, true
+		return current.ID, true
 	}
 	id, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || id <= 0 {
-		writeError(w, domain.Invalid("space_id", "invalid value"))
+		writeError(w, domain.Invalid("user_id", "invalid value"))
 		return 0, false
 	}
-	return a.checkSpace(w, r, user, id)
+	if _, err := a.st.GetUser(r.Context(), id); err != nil {
+		writeError(w, err)
+		return 0, false
+	}
+	return id, true
 }
 
-// bodySpace returns the space of a mutation. A zero spaceID uses the
-// personal space of the caller.
-func (a *api) bodySpace(w http.ResponseWriter, r *http.Request, spaceID int64) (int64, bool) {
-	user, ok := userFrom(r)
+// bodyUser returns the user scope of a write request. A zero userID uses the
+// caller. A write for another user is forbidden.
+func (a *api) bodyUser(w http.ResponseWriter, r *http.Request, userID int64) (int64, bool) {
+	current, ok := userFrom(r)
 	if !ok {
 		writeErrorCode(w, http.StatusUnauthorized, "unauthorized", "no user in the request")
 		return 0, false
 	}
-	if spaceID <= 0 {
-		space, err := a.st.PersonalSpace(r.Context(), user.ID)
-		if err != nil {
-			writeError(w, err)
-			return 0, false
-		}
-		return space.ID, true
+	if userID <= 0 {
+		userID = current.ID
 	}
-	return a.checkSpace(w, r, user, spaceID)
-}
-
-func (a *api) checkSpace(w http.ResponseWriter, r *http.Request, user domain.User, spaceID int64) (int64, bool) {
-	if _, err := a.st.GetSpace(r.Context(), user.ID, spaceID); err != nil {
+	if userID != current.ID {
+		writeErrorCode(w, http.StatusForbidden, "forbidden", "you can only change your own data")
+		return 0, false
+	}
+	if _, err := a.st.GetUser(r.Context(), userID); err != nil {
 		writeError(w, err)
 		return 0, false
 	}
-	return spaceID, true
+	return userID, true
 }
 
-// checkAccountSpace verifies that the caller can access the account space.
-func (a *api) checkAccountSpace(w http.ResponseWriter, r *http.Request, accountID int64) (int64, bool) {
-	spaceID, err := a.st.SpaceForAccount(r.Context(), accountID)
+func (a *api) requireOwnUser(w http.ResponseWriter, r *http.Request, userID int64) bool {
+	current, ok := userFrom(r)
+	if !ok {
+		writeErrorCode(w, http.StatusUnauthorized, "unauthorized", "no user in the request")
+		return false
+	}
+	if userID != current.ID {
+		writeErrorCode(w, http.StatusForbidden, "forbidden", "you can only change your own data")
+		return false
+	}
+	return true
+}
+
+// checkAccountOwner verifies that the caller owns the account.
+func (a *api) checkAccountOwner(w http.ResponseWriter, r *http.Request, accountID int64) (int64, bool) {
+	userID, err := a.st.UserForAccount(r.Context(), accountID)
 	if err != nil {
 		writeError(w, err)
 		return 0, false
 	}
-	return a.checkSpace(w, r, mustUser(r), spaceID)
+	if !a.requireOwnUser(w, r, userID) {
+		return 0, false
+	}
+	return userID, true
 }
 
-// checkLabelSpace verifies that the caller can access the label space.
-func (a *api) checkLabelSpace(w http.ResponseWriter, r *http.Request, labelID int64) (int64, bool) {
-	spaceID, err := a.st.SpaceForLabel(r.Context(), labelID)
+// checkLabelOwner verifies that the caller owns the label.
+func (a *api) checkLabelOwner(w http.ResponseWriter, r *http.Request, labelID int64) (int64, bool) {
+	userID, err := a.st.UserForLabel(r.Context(), labelID)
 	if err != nil {
 		writeError(w, err)
 		return 0, false
 	}
-	return a.checkSpace(w, r, mustUser(r), spaceID)
+	if !a.requireOwnUser(w, r, userID) {
+		return 0, false
+	}
+	return userID, true
 }
 
-// checkTransactionSpace verifies that the caller can access the transaction space.
-func (a *api) checkTransactionSpace(w http.ResponseWriter, r *http.Request, transactionID int64) (int64, bool) {
-	spaceID, err := a.st.SpaceForTransaction(r.Context(), transactionID)
+// checkTransactionOwner verifies that the caller owns the transaction.
+func (a *api) checkTransactionOwner(w http.ResponseWriter, r *http.Request, transactionID int64) (int64, bool) {
+	userID, err := a.st.UserForTransaction(r.Context(), transactionID)
 	if err != nil {
 		writeError(w, err)
 		return 0, false
 	}
-	return a.checkSpace(w, r, mustUser(r), spaceID)
+	if !a.requireOwnUser(w, r, userID) {
+		return 0, false
+	}
+	return userID, true
 }
 
 func mustUser(r *http.Request) domain.User {
@@ -274,7 +348,7 @@ func parseID(r *http.Request) (int64, error) {
 // Accounts
 
 type accountRequest struct {
-	SpaceID  int64  `json:"space_id"`
+	UserID   int64  `json:"user_id"`
 	Name     string `json:"name"`
 	Type     string `json:"type"`
 	Currency string `json:"currency"`
@@ -282,11 +356,11 @@ type accountRequest struct {
 }
 
 func (a *api) listAccounts(w http.ResponseWriter, r *http.Request) {
-	spaceID, ok := a.readSpace(w, r)
+	userID, ok := a.readUser(w, r)
 	if !ok {
 		return
 	}
-	accts, err := a.st.ListAccounts(r.Context(), spaceID)
+	accts, err := a.st.ListAccounts(r.Context(), userID)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -300,12 +374,12 @@ func (a *api) createAccount(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	spaceID, ok := a.bodySpace(w, r, req.SpaceID)
+	userID, ok := a.bodyUser(w, r, req.UserID)
 	if !ok {
 		return
 	}
 	acct, err := a.st.CreateAccount(r.Context(), domain.Account{
-		SpaceID:  spaceID,
+		UserID:   userID,
 		Name:     req.Name,
 		Type:     domain.AccountType(req.Type),
 		Currency: req.Currency,
@@ -321,16 +395,16 @@ func (a *api) createAccount(w http.ResponseWriter, r *http.Request) {
 // Labels
 
 type labelRequest struct {
-	SpaceID int64  `json:"space_id"`
-	Name    string `json:"name"`
+	UserID int64  `json:"user_id"`
+	Name   string `json:"name"`
 }
 
 func (a *api) listLabels(w http.ResponseWriter, r *http.Request) {
-	spaceID, ok := a.readSpace(w, r)
+	userID, ok := a.readUser(w, r)
 	if !ok {
 		return
 	}
-	labels, err := a.st.ListLabels(r.Context(), spaceID)
+	labels, err := a.st.ListLabels(r.Context(), userID)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -344,11 +418,11 @@ func (a *api) createLabel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	spaceID, ok := a.bodySpace(w, r, req.SpaceID)
+	userID, ok := a.bodyUser(w, r, req.UserID)
 	if !ok {
 		return
 	}
-	label, err := a.st.CreateLabel(r.Context(), spaceID, req.Name)
+	label, err := a.st.CreateLabel(r.Context(), userID, req.Name)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -362,7 +436,7 @@ func (a *api) renameLabel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	if _, ok := a.checkLabelSpace(w, r, id); !ok {
+	if _, ok := a.checkLabelOwner(w, r, id); !ok {
 		return
 	}
 	var req labelRequest
@@ -384,7 +458,7 @@ func (a *api) deleteLabel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	if _, ok := a.checkLabelSpace(w, r, id); !ok {
+	if _, ok := a.checkLabelOwner(w, r, id); !ok {
 		return
 	}
 	if err := a.st.DeleteLabel(r.Context(), id); err != nil {
@@ -418,7 +492,7 @@ func (a *api) createTransaction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, domain.Invalid("account_id", "account_id is required"))
 		return
 	}
-	if _, ok := a.checkAccountSpace(w, r, req.AccountID); !ok {
+	if _, ok := a.checkAccountOwner(w, r, req.AccountID); !ok {
 		return
 	}
 	account, err := a.st.GetAccount(r.Context(), req.AccountID)
@@ -454,9 +528,6 @@ func (a *api) getTransaction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	if _, ok := a.checkTransactionSpace(w, r, id); !ok {
-		return
-	}
 	t, err := a.st.GetTransaction(r.Context(), id)
 	if err != nil {
 		writeError(w, err)
@@ -471,7 +542,7 @@ func (a *api) patchTransaction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	if _, ok := a.checkTransactionSpace(w, r, id); !ok {
+	if _, ok := a.checkTransactionOwner(w, r, id); !ok {
 		return
 	}
 	raw, err := io.ReadAll(r.Body)
@@ -557,6 +628,14 @@ func (a *api) patchTransaction(w http.ResponseWriter, r *http.Request) {
 		}
 		p.Excluded = &b
 	}
+	if v, ok := fields["reviewed"]; ok {
+		var b bool
+		if err := json.Unmarshal(v, &b); err != nil {
+			writeError(w, domain.Invalid("reviewed", "invalid value"))
+			return
+		}
+		p.Reviewed = &b
+	}
 	updated, err := a.st.UpdateTransaction(r.Context(), id, p)
 	if err != nil {
 		writeError(w, err)
@@ -571,7 +650,7 @@ func (a *api) deleteTransaction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	if _, ok := a.checkTransactionSpace(w, r, id); !ok {
+	if _, ok := a.checkTransactionOwner(w, r, id); !ok {
 		return
 	}
 	if err := a.st.SoftDeleteTransaction(r.Context(), id); err != nil {
@@ -592,7 +671,7 @@ func (a *api) bulkDeleteTransactions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, id := range req.IDs {
-		if _, ok := a.checkTransactionSpace(w, r, id); !ok {
+		if _, ok := a.checkTransactionOwner(w, r, id); !ok {
 			return
 		}
 	}
@@ -637,6 +716,32 @@ func parseTransactionFilter(r *http.Request) (domain.TransactionFilter, error) {
 		}
 		f.Excluded = &b
 	}
+	if v := q.Get("pending"); v != "" {
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "all":
+			// no filter
+		case "posted":
+			f.Pending = boolPtr(false)
+		case "pending":
+			f.Pending = boolPtr(true)
+		default:
+			return f, domain.Invalid("pending", "invalid value")
+		}
+	}
+	if v := q.Get("needs_review"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return f, domain.Invalid("needs_review", "invalid value")
+		}
+		f.NeedsReview = &b
+	}
+	if v := q.Get("reviewed"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return f, domain.Invalid("reviewed", "invalid value")
+		}
+		f.Reviewed = &b
+	}
 	if q.Get("include_deleted") == "1" {
 		f.IncludeDeleted = true
 	}
@@ -666,11 +771,11 @@ func (a *api) listTransactions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	spaceID, ok := a.readSpace(w, r)
+	userID, ok := a.readUser(w, r)
 	if !ok {
 		return
 	}
-	f.SpaceID = spaceID
+	f.UserID = userID
 	page, err := a.st.ListTransactions(r.Context(), f)
 	if err != nil {
 		writeError(w, err)
@@ -685,11 +790,11 @@ func (a *api) exportTransactionsCSV(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	spaceID, ok := a.readSpace(w, r)
+	userID, ok := a.readUser(w, r)
 	if !ok {
 		return
 	}
-	f.SpaceID = spaceID
+	f.UserID = userID
 	f.Limit = 0
 	f.Offset = 0
 	page, err := a.st.ListTransactions(r.Context(), f)
@@ -701,7 +806,7 @@ func (a *api) exportTransactionsCSV(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	cw := csv.NewWriter(w)
 	_ = cw.Write([]string{"id", "account_id", "account_name", "posted_on", "transacted_on",
-		"amount", "currency", "payee", "memo", "label_name", "excluded"})
+		"amount", "currency", "payee", "memo", "label_name", "excluded", "source", "pending", "reviewed", "needs_review", "review_reason", "original_amount_minor", "original_currency", "fx_rate"})
 	for _, t := range page.Transactions {
 		transactedOn := ""
 		if t.TransactedOn != nil {
@@ -710,6 +815,10 @@ func (a *api) exportTransactionsCSV(w http.ResponseWriter, r *http.Request) {
 		labelName := ""
 		if t.LabelName != nil {
 			labelName = *t.LabelName
+		}
+		origAmt := ""
+		if t.OriginalAmountMinor != nil {
+			origAmt = strconv.FormatInt(*t.OriginalAmountMinor, 10)
 		}
 		_ = cw.Write([]string{
 			strconv.FormatInt(t.ID, 10),
@@ -723,6 +832,14 @@ func (a *api) exportTransactionsCSV(w http.ResponseWriter, r *http.Request) {
 			t.Memo,
 			labelName,
 			strconv.FormatBool(t.Excluded),
+			t.Source,
+			strconv.FormatBool(t.Pending),
+			strconv.FormatBool(t.Reviewed),
+			strconv.FormatBool(t.NeedsReview),
+			t.ReviewReason,
+			origAmt,
+			t.OriginalCurrency,
+			t.FxRate,
 		})
 	}
 	cw.Flush()
@@ -733,11 +850,11 @@ func (a *api) listFormats(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) listImports(w http.ResponseWriter, r *http.Request) {
-	spaceID, ok := a.readSpace(w, r)
+	userID, ok := a.readUser(w, r)
 	if !ok {
 		return
 	}
-	imports, err := a.st.ListImports(r.Context(), spaceID)
+	imports, err := a.st.ListImports(r.Context(), userID)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -803,7 +920,8 @@ func (a *api) createImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := a.st.GetAccount(r.Context(), accountID); err != nil {
+	acct, err := a.st.GetAccount(r.Context(), accountID)
+	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			writeError(w, domain.Invalid("account_id", "account does not exist"))
 			return
@@ -811,7 +929,11 @@ func (a *api) createImport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	if _, ok := a.checkAccountSpace(w, r, accountID); !ok {
+	if acct.PlaidLinked {
+		writeErrorCode(w, http.StatusConflict, "plaid_account_linked", "account is linked to plaid")
+		return
+	}
+	if _, ok := a.checkAccountOwner(w, r, accountID); !ok {
 		return
 	}
 
@@ -835,10 +957,15 @@ func (a *api) createImport(w http.ResponseWriter, r *http.Request) {
 		Data:        data,
 		FileName:    header.Filename,
 		AccountID:   accountID,
+		UserID:      acct.UserID,
 		PeriodStart: &periodStart,
 		PeriodEnd:   &periodEnd,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrPlaidAccountLinked) {
+			writeErrorCode(w, http.StatusConflict, "plaid_account_linked", "account is linked to plaid")
+			return
+		}
 		var dup *importer.DuplicateError
 		if errors.As(err, &dup) {
 			writeErrorCode(w, http.StatusConflict, "duplicate_hash", dup.Error())
@@ -863,7 +990,317 @@ func writeErrorCode(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, body)
 }
 
+func boolPtr(b bool) *bool { return &b }
+
+func (a *api) plaidAvailable() bool {
+	return a.plaid != nil && a.plaid.Available()
+}
+
+func (a *api) requirePlaid(w http.ResponseWriter) bool {
+	if !a.plaidAvailable() {
+		writeErrorCode(w, http.StatusServiceUnavailable, "plaid_disabled", "plaid is disabled")
+		return false
+	}
+	return true
+}
+
+func writePlaidError(w http.ResponseWriter, err error) {
+	var pe *plaid.APIError
+	if errors.As(err, &pe) {
+		writeErrorCode(w, pe.Status, pe.Code, pe.Message)
+		return
+	}
+	var ve *domain.ValidationError
+	if errors.As(err, &ve) {
+		writeErrorCode(w, http.StatusBadRequest, "validation_error", ve.Error())
+		return
+	}
+	if errors.Is(err, domain.ErrPlaidAccountLinked) {
+		writeErrorCode(w, http.StatusConflict, "plaid_account_linked", "the account is linked to plaid")
+		return
+	}
+	if errors.Is(err, domain.ErrConflict) {
+		writeErrorCode(w, http.StatusConflict, "conflict", "conflict")
+		return
+	}
+	if errors.Is(err, domain.ErrNotFound) {
+		writeErrorCode(w, http.StatusNotFound, "not_found", "not found")
+		return
+	}
+	writeError(w, err)
+}
+
 func isBodyTooLarge(err error) bool {
 	var maxErr *http.MaxBytesError
 	return errors.As(err, &maxErr)
+}
+
+// Plaid handlers
+
+type plaidLinkTokenRequest struct {
+	UserID int64 `json:"user_id"`
+}
+
+type plaidExchangeRequest struct {
+	UserID      int64  `json:"user_id"`
+	PublicToken string `json:"public_token"`
+}
+
+func (a *api) plaidLinkToken(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePlaid(w) {
+		return
+	}
+	var req plaidLinkTokenRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	if _, ok := a.bodyUser(w, r, req.UserID); !ok {
+		return
+	}
+	user, ok := userFrom(r)
+	if !ok {
+		writeErrorCode(w, http.StatusUnauthorized, "unauthorized", "no user in the request")
+		return
+	}
+	if !a.linkTokenRate.Allow(user.ID) {
+		writeErrorCode(w, http.StatusTooManyRequests, "rate_limited", "too many link token requests")
+		return
+	}
+	resp, err := a.plaid.CreateLinkToken(r.Context(), user.ID)
+	if err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (a *api) plaidListItems(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePlaid(w) {
+		return
+	}
+	userID, ok := a.readUser(w, r)
+	if !ok {
+		return
+	}
+	items, err := a.plaid.ListItems(r.Context(), userID)
+	if err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	if items == nil {
+		items = []domain.PlaidItemView{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type plaidMapAccountsRequest struct {
+	Accounts []domain.PlaidMapping `json:"accounts"`
+}
+
+func (a *api) plaidMapAccounts(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePlaid(w) {
+		return
+	}
+	itemID, err := parseID(r)
+	if err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	itemUser, err := a.plaid.ItemUser(r.Context(), itemID)
+	if err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	if !a.requireOwnUser(w, r, itemUser) {
+		return
+	}
+	var req plaidMapAccountsRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	accounts, job, err := a.plaid.MapAccounts(r.Context(), itemID, req.Accounts)
+	if err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	if accounts == nil {
+		accounts = []domain.Account{}
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"accounts": accounts, "job_id": job.ID, "status": "queued"})
+}
+
+func (a *api) plaidUpdateLink(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePlaid(w) {
+		return
+	}
+	itemID, err := parseID(r)
+	if err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	itemUser, err := a.plaid.ItemUser(r.Context(), itemID)
+	if err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	if !a.requireOwnUser(w, r, itemUser) {
+		return
+	}
+	resp, err := a.plaid.UpdateLink(r.Context(), itemID)
+	if err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (a *api) plaidUpdateComplete(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePlaid(w) {
+		return
+	}
+	itemID, err := parseID(r)
+	if err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	itemUser, err := a.plaid.ItemUser(r.Context(), itemID)
+	if err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	if !a.requireOwnUser(w, r, itemUser) {
+		return
+	}
+	// decode empty object (optional but be tolerant)
+	var body map[string]any
+	if r.ContentLength > 0 {
+		if err := decodeJSON(r, &body); err != nil {
+			writePlaidError(w, err)
+			return
+		}
+	}
+	job, err := a.plaid.UpdateComplete(r.Context(), itemID)
+	if err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"job_id": job.ID, "status": "queued"})
+}
+
+type plaidResolveRequest struct {
+	AmountMinor int64  `json:"amount_minor"`
+	FxRate      string `json:"fx_rate"`
+}
+
+func (a *api) plaidResolveTransaction(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePlaid(w) {
+		return
+	}
+	txID, err := parseID(r)
+	if err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	if _, ok := a.checkTransactionOwner(w, r, txID); !ok {
+		return
+	}
+	var req plaidResolveRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	tx, err := a.plaid.ResolveTransaction(r.Context(), txID, req.AmountMinor, req.FxRate)
+	if err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, tx)
+}
+
+func (a *api) plaidWebhook(w http.ResponseWriter, r *http.Request) {
+	if a.plaid == nil || !a.plaid.Available() {
+		writeErrorCode(w, http.StatusServiceUnavailable, "plaid_disabled", "plaid is disabled")
+		return
+	}
+	if a.plaid.Webhook == nil {
+		writeErrorCode(w, http.StatusServiceUnavailable, "plaid_disabled", "plaid is disabled")
+		return
+	}
+	payload, err := a.plaid.Webhook.VerifyRequest(r.Context(), r)
+	if err != nil {
+		var werr *plaid.WebhookVerificationError
+		if errors.As(err, &werr) {
+			if werr.Status == http.StatusUnauthorized {
+				writeErrorCode(w, http.StatusUnauthorized, "plaid_webhook_invalid", "webhook verification failed")
+				return
+			}
+			writeErrorCode(w, http.StatusInternalServerError, "plaid_webhook_invalid", "webhook verification failed")
+			return
+		}
+		writeErrorCode(w, http.StatusInternalServerError, "plaid_webhook_invalid", "webhook verification failed")
+		return
+	}
+	if err := a.plaid.HandleWebhook(r.Context(), payload); err != nil {
+		writeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte{})
+}
+
+func (a *api) plaidUnlinkItem(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePlaid(w) {
+		return
+	}
+	itemID, err := parseID(r)
+	if err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	itemUser, err := a.plaid.ItemUser(r.Context(), itemID)
+	if err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	if !a.requireOwnUser(w, r, itemUser) {
+		return
+	}
+	if err := a.plaid.Unlink(r.Context(), itemID); err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) plaidExchange(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePlaid(w) {
+		return
+	}
+	var req plaidExchangeRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	if _, ok := a.bodyUser(w, r, req.UserID); !ok {
+		return
+	}
+	user, ok := userFrom(r)
+	if !ok {
+		writeErrorCode(w, http.StatusUnauthorized, "unauthorized", "no user in the request")
+		return
+	}
+	if strings.TrimSpace(req.PublicToken) == "" {
+		writePlaidError(w, domain.Invalid("public_token", "public_token is required"))
+		return
+	}
+	item, accounts, err := a.plaid.Exchange(r.Context(), user.ID, req.PublicToken)
+	if err != nil {
+		writePlaidError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"item": item, "accounts": accounts})
 }

@@ -7,7 +7,8 @@ import { Notice } from "../components/Notice";
 import { PageHead } from "../components/PageHead";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useQuery } from "../hooks/useQuery";
-import { useSpaceId } from "../hooks/useSpaceId";
+import { useSession } from "../hooks/useSession";
+import { useUserId } from "../hooks/useUserId";
 import { formatMinor, parseMoneyInput } from "../lib/money";
 import { currentDate } from "../lib/period";
 
@@ -19,16 +20,15 @@ export function TransactionFormPage({ mode }: TransactionFormPageProps) {
   const title = mode === "new" ? "New transaction" : "Edit transaction";
   useDocumentTitle(title);
   const { id } = useParams();
-  const spaceId = useSpaceId();
+  const userId = useUserId();
+  const session = useSession();
+  const readOnly = session !== null && session.user.id !== userId;
   const numericId = id !== undefined && /^\d+$/.test(id) ? Number(id) : null;
   const accounts = useQuery(
-    (signal) => api.listAccounts(spaceId, signal),
-    [spaceId],
+    (signal) => api.listAccounts(userId, signal),
+    [userId],
   );
-  const labels = useQuery(
-    (signal) => api.listLabels(spaceId, signal),
-    [spaceId],
-  );
+  const labels = useQuery((signal) => api.listLabels(userId, signal), [userId]);
   const transaction = useQuery(
     (signal) =>
       mode === "edit" && numericId !== null
@@ -44,6 +44,21 @@ export function TransactionFormPage({ mode }: TransactionFormPageProps) {
       ? "The transaction id is not valid."
       : transaction.error);
 
+  if (readOnly) {
+    return (
+      <>
+        <PageHead title={title} />
+        <Notice kind="ok" title="View only.">
+          You can only edit your own transactions.{" "}
+          <Link to={`/u/${userId}/transactions`} className="link-small">
+            Back to transactions
+          </Link>
+          .
+        </Notice>
+      </>
+    );
+  }
+
   return (
     <>
       <PageHead title={title} />
@@ -55,9 +70,9 @@ export function TransactionFormPage({ mode }: TransactionFormPageProps) {
 
       {mode === "new" || transaction.data ? (
         <TransactionForm
-          key={mode === "edit" ? transaction.data?.id ?? "edit" : "new"}
+          key={mode === "edit" ? (transaction.data?.id ?? "edit") : "new"}
           mode={mode}
-          spaceId={spaceId}
+          userId={userId}
           transaction={transaction.data ?? null}
           accounts={accounts.data ?? []}
           labels={labels.data ?? []}
@@ -69,7 +84,7 @@ export function TransactionFormPage({ mode }: TransactionFormPageProps) {
 
 interface TransactionFormProps {
   mode: "new" | "edit";
-  spaceId: number;
+  userId: number;
   transaction: Transaction | null;
   accounts: Account[];
   labels: LabelWithCount[];
@@ -77,7 +92,7 @@ interface TransactionFormProps {
 
 function TransactionForm({
   mode,
-  spaceId,
+  userId,
   transaction,
   accounts,
   labels,
@@ -86,8 +101,12 @@ function TransactionForm({
   const [accountId, setAccountId] = useState(
     transaction ? String(transaction.account_id) : "",
   );
-  const [postedOn, setPostedOn] = useState(transaction?.posted_on ?? currentDate());
-  const [transactedOn, setTransactedOn] = useState(transaction?.transacted_on ?? "");
+  const [postedOn, setPostedOn] = useState(
+    transaction?.posted_on ?? currentDate(),
+  );
+  const [transactedOn, setTransactedOn] = useState(
+    transaction?.transacted_on ?? "",
+  );
   const [amount, setAmount] = useState(
     transaction ? formatMinor(transaction.amount_minor) : "",
   );
@@ -101,6 +120,7 @@ function TransactionForm({
   const [excluded, setExcluded] = useState(transaction?.excluded ?? false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const isPlaid = transaction?.source === "plaid";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -135,7 +155,9 @@ function TransactionForm({
         });
       } else if (transaction) {
         await api.updateTransaction(transaction.id, {
-          account_id: Number(accountId),
+          ...(transaction.source === "plaid"
+            ? {}
+            : { account_id: Number(accountId) }),
           posted_on: postedOn,
           transacted_on: transactedOn === "" ? null : transactedOn,
           amount_minor: parsed.minor,
@@ -145,7 +167,7 @@ function TransactionForm({
           excluded,
         });
       }
-      navigate(`/s/${spaceId}/transactions`, { replace: true });
+      navigate(`/u/${userId}/transactions`, { replace: true });
     } catch (cause) {
       setError(apiErrorMessage(cause));
     } finally {
@@ -158,12 +180,20 @@ function TransactionForm({
       {error ? <Notice>{error}</Notice> : null}
       {accounts.length === 0 ? (
         <Notice>
-          Create an account before you add a transaction.{" "}
-          <Link to={`/s/${spaceId}/setup`}>Open accounts</Link>.
+          Connect a bank before you add a transaction.{" "}
+          <Link to={`/u/${userId}/connections`}>Open connections</Link>.
         </Notice>
       ) : null}
 
       <form method="post" className="form-card" onSubmit={submit}>
+        {isPlaid ? (
+          <Notice kind="ok" title="Bank sync.">
+            This transaction comes from a bank sync. The account is fixed. You
+            can edit the other fields.
+            {transaction?.pending ? " This transaction is pending." : ""}
+            {transaction?.needs_review ? " This transaction needs review." : ""}
+          </Notice>
+        ) : null}
         <div className="form-grid">
           <label className="field">
             <span className="field-label">Account</span>
@@ -172,6 +202,7 @@ function TransactionForm({
               value={accountId}
               onChange={(event) => setAccountId(event.target.value)}
               required
+              disabled={isPlaid}
               className="select"
             >
               <option value="">Select an account</option>
@@ -273,7 +304,7 @@ function TransactionForm({
           <button type="submit" className="btn btn-primary" disabled={saving}>
             {saving ? "Saving…" : "Save transaction"}
           </button>
-          <Link to={`/s/${spaceId}/transactions`} className="btn btn-secondary">
+          <Link to={`/u/${userId}/transactions`} className="btn btn-secondary">
             Cancel
           </Link>
         </div>

@@ -1,13 +1,16 @@
-import type { SortOption, TransactionQuery } from "../api/types";
+import type { PendingFilter, SortOption, TransactionQuery } from "../api/types";
 
 export type PageSizeMode = "fit" | "5" | "10" | "20";
 export type ExcludedFilter = "" | "true" | "false";
+export type PendingFilterValue = PendingFilter;
 
 export interface TransactionFilters {
   accountId: string;
   labelId: string;
   unlabeled: boolean;
   excluded: ExcludedFilter;
+  pending: PendingFilterValue;
+  needsReview: boolean;
   from: string;
   to: string;
   q: string;
@@ -21,6 +24,8 @@ export const DEFAULT_FILTERS: TransactionFilters = {
   labelId: "",
   unlabeled: false,
   excluded: "",
+  pending: "all",
+  needsReview: false,
   from: "",
   to: "",
   q: "",
@@ -41,6 +46,7 @@ const SORT_OPTIONS: SortOption[] = [
 ];
 
 const PAGE_SIZE_OPTIONS: PageSizeMode[] = ["fit", "5", "10", "20"];
+const PENDING_OPTIONS: PendingFilterValue[] = ["all", "posted", "pending"];
 
 function positiveInt(value: string): number | undefined {
   if (!/^\d+$/.test(value)) {
@@ -54,15 +60,21 @@ export function parseFilters(params: URLSearchParams): TransactionFilters {
   const sortRaw = params.get("sort");
   const sort = SORT_OPTIONS.find((option) => option === sortRaw) ?? "date_desc";
   const pageSizeRaw = params.get("page_size");
-  const pageSize = PAGE_SIZE_OPTIONS.find((option) => option === pageSizeRaw) ?? "fit";
+  const pageSize =
+    PAGE_SIZE_OPTIONS.find((option) => option === pageSizeRaw) ?? "fit";
   const excludedRaw = params.get("excluded");
   const excluded: ExcludedFilter =
     excludedRaw === "true" || excludedRaw === "false" ? excludedRaw : "";
+  const pendingRaw = params.get("pending");
+  const pending =
+    PENDING_OPTIONS.find((option) => option === pendingRaw) ?? "all";
   return {
     accountId: params.get("account_id")?.trim() ?? "",
     labelId: params.get("label_id")?.trim() ?? "",
     unlabeled: params.get("unlabeled") === "1",
     excluded,
+    pending,
+    needsReview: params.get("needs_review") === "1",
     from: params.get("from")?.trim() ?? "",
     to: params.get("to")?.trim() ?? "",
     q: params.get("q")?.trim() ?? "",
@@ -88,6 +100,12 @@ export function filtersToSearch(
   }
   if (filters.excluded !== "") {
     params.set("excluded", filters.excluded);
+  }
+  if (filters.pending !== "all") {
+    params.set("pending", filters.pending);
+  }
+  if (filters.needsReview) {
+    params.set("needs_review", "1");
   }
   if (filters.from !== "") {
     params.set("from", filters.from);
@@ -118,7 +136,10 @@ export function effectiveLimit(
   fitLimit: number,
 ): number {
   if (filters.pageSize === "fit") {
-    return Math.min(MAX_FIT_LIMIT, Math.max(MIN_FIT_LIMIT, Math.trunc(fitLimit)));
+    return Math.min(
+      MAX_FIT_LIMIT,
+      Math.max(MIN_FIT_LIMIT, Math.trunc(fitLimit)),
+    );
   }
   return Number(filters.pageSize);
 }
@@ -127,10 +148,10 @@ export function toApiQuery(
   filters: TransactionFilters,
   offset: number,
   limit: number,
-  spaceId: number,
+  userId: number,
 ): TransactionQuery {
   const query: TransactionQuery = {
-    space_id: spaceId,
+    user_id: userId,
     limit,
     offset,
     sort: filters.sort,
@@ -148,6 +169,12 @@ export function toApiQuery(
   }
   if (filters.excluded !== "") {
     query.excluded = filters.excluded === "true";
+  }
+  if (filters.pending !== "all") {
+    query.pending = filters.pending;
+  }
+  if (filters.needsReview) {
+    query.needs_review = true;
   }
   if (filters.from !== "") {
     query.from = filters.from;
@@ -167,6 +194,8 @@ export function hasActiveFilters(filters: TransactionFilters): boolean {
     filters.labelId !== "" ||
     filters.unlabeled ||
     filters.excluded !== "" ||
+    filters.pending !== "all" ||
+    filters.needsReview ||
     filters.from !== "" ||
     filters.to !== "" ||
     filters.q !== "" ||

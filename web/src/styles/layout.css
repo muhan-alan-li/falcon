@@ -75,24 +75,24 @@
   text-transform: uppercase;
 }
 
-.space-picker {
+.user-picker {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.space-picker .select {
+.user-picker .select {
   width: auto;
   min-width: 120px;
 }
 
 @media (max-width: 640px) {
-  .space-picker {
+  .user-picker {
     width: 100%;
     justify-content: space-between;
   }
 
-  .space-picker .select {
+  .user-picker .select {
     flex: 1;
   }
 }

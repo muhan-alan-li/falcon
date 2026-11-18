@@ -8,6 +8,11 @@ import type {
   ImportRecord,
   Label,
   LabelWithCount,
+  PlaidExchangeResponse,
+  PlaidItemView,
+  PlaidLinkTokenResponse,
+  PlaidMapResponse,
+  PlaidMappingInput,
   Session,
   Transaction,
   TransactionCreate,
@@ -97,6 +102,7 @@ export function apiErrorMessage(error: unknown): string {
 
 function transactionQuery(query: TransactionQuery): string {
   return toQuery({
+    user_id: query.user_id,
     account_id: query.account_id,
     label_id: query.label_id,
     unlabeled: query.unlabeled ? "1" : undefined,
@@ -104,6 +110,15 @@ function transactionQuery(query: TransactionQuery): string {
     to: query.to,
     q: query.q,
     excluded: query.excluded === undefined ? undefined : String(query.excluded),
+    pending: query.pending,
+    needs_review:
+      query.needs_review === undefined
+        ? undefined
+        : query.needs_review
+          ? "1"
+          : "0",
+    reviewed:
+      query.reviewed === undefined ? undefined : query.reviewed ? "1" : "0",
     limit: query.limit,
     offset: query.offset,
     sort: query.sort,
@@ -115,15 +130,15 @@ export const api = {
     return request<Session>("/auth/me", { signal });
   },
 
-  listAccounts(spaceId: number, signal?: AbortSignal): Promise<Account[]> {
+  listAccounts(userId: number, signal?: AbortSignal): Promise<Account[]> {
     return request<{ accounts: Account[] }>(
-      "/accounts" + toQuery({ space_id: spaceId }),
+      "/accounts" + toQuery({ user_id: userId }),
       { signal },
     ).then((body) => body.accounts);
   },
 
   createAccount(input: {
-    space_id: number;
+    user_id: number;
     name: string;
     type: AccountType;
     currency: string;
@@ -141,17 +156,17 @@ export const api = {
     );
   },
 
-  listLabels(spaceId: number, signal?: AbortSignal): Promise<LabelWithCount[]> {
+  listLabels(userId: number, signal?: AbortSignal): Promise<LabelWithCount[]> {
     return request<{ labels: LabelWithCount[] }>(
-      "/labels" + toQuery({ space_id: spaceId }),
+      "/labels" + toQuery({ user_id: userId }),
       { signal },
     ).then((body) => body.labels);
   },
 
-  createLabel(name: string, spaceId: number): Promise<Label> {
+  createLabel(name: string, userId: number): Promise<Label> {
     return request<Label>("/labels", {
       method: "POST",
-      body: JSON.stringify({ name, space_id: spaceId }),
+      body: JSON.stringify({ name, user_id: userId }),
     });
   },
 
@@ -166,8 +181,13 @@ export const api = {
     return request<void>(`/labels/${id}`, { method: "DELETE" });
   },
 
-  listTransactions(query: TransactionQuery, signal?: AbortSignal): Promise<TransactionPage> {
-    return request<TransactionPage>("/transactions" + transactionQuery(query), { signal });
+  listTransactions(
+    query: TransactionQuery,
+    signal?: AbortSignal,
+  ): Promise<TransactionPage> {
+    return request<TransactionPage>("/transactions" + transactionQuery(query), {
+      signal,
+    });
   },
 
   getTransaction(id: number, signal?: AbortSignal): Promise<Transaction> {
@@ -200,20 +220,31 @@ export const api = {
   },
 
   dashboard(
-    spaceId: number,
+    userId: number,
     month?: string,
     accountId?: number,
     signal?: AbortSignal,
   ): Promise<Dashboard> {
     return request<Dashboard>(
-      "/dashboard" + toQuery({ space_id: spaceId, month, account_id: accountId }),
+      "/dashboard" + toQuery({ user_id: userId, month, account_id: accountId }),
       { signal },
     );
   },
 
-  listBudgets(spaceId: number, signal?: AbortSignal): Promise<Budget[]> {
+  dashboardMonths(
+    userId: number,
+    accountId?: number,
+    signal?: AbortSignal,
+  ): Promise<string[]> {
+    return request<{ months: string[] }>(
+      "/dashboard/months" + toQuery({ user_id: userId, account_id: accountId }),
+      { signal },
+    ).then((body) => body.months);
+  },
+
+  listBudgets(userId: number, signal?: AbortSignal): Promise<Budget[]> {
     return request<{ budgets: Budget[] }>(
-      "/budgets" + toQuery({ space_id: spaceId }),
+      "/budgets" + toQuery({ user_id: userId }),
       { signal },
     ).then((body) => body.budgets);
   },
@@ -229,9 +260,9 @@ export const api = {
     return request<void>(`/budgets/${labelId}`, { method: "DELETE" });
   },
 
-  listImports(spaceId: number, signal?: AbortSignal): Promise<ImportRecord[]> {
+  listImports(userId: number, signal?: AbortSignal): Promise<ImportRecord[]> {
     return request<{ imports: ImportRecord[] }>(
-      "/imports" + toQuery({ space_id: spaceId }),
+      "/imports" + toQuery({ user_id: userId }),
       { signal },
     ).then((body) => body.imports);
   },
@@ -251,5 +282,79 @@ export const api = {
       method: "POST",
       body,
     });
+  },
+
+  createPlaidLinkToken(userId: number): Promise<PlaidLinkTokenResponse> {
+    return request<PlaidLinkTokenResponse>("/plaid/link-token", {
+      method: "POST",
+      body: JSON.stringify({ user_id: userId }),
+    });
+  },
+
+  exchangePlaidToken(
+    userId: number,
+    publicToken: string,
+  ): Promise<PlaidExchangeResponse> {
+    return request<PlaidExchangeResponse>("/plaid/exchange", {
+      method: "POST",
+      body: JSON.stringify({ user_id: userId, public_token: publicToken }),
+    });
+  },
+
+  listPlaidItems(
+    userId: number,
+    signal?: AbortSignal,
+  ): Promise<PlaidItemView[]> {
+    return request<{ items: PlaidItemView[] }>(
+      "/plaid/items" + toQuery({ user_id: userId }),
+      { signal },
+    ).then((body) => body.items);
+  },
+
+  mapPlaidAccounts(
+    itemId: number,
+    accounts: PlaidMappingInput[],
+  ): Promise<PlaidMapResponse> {
+    return request<PlaidMapResponse>(`/plaid/items/${itemId}/accounts`, {
+      method: "POST",
+      body: JSON.stringify({ accounts }),
+    });
+  },
+
+  createPlaidUpdateLink(itemId: number): Promise<PlaidLinkTokenResponse> {
+    return request<PlaidLinkTokenResponse>(
+      `/plaid/items/${itemId}/update-link`,
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+      },
+    );
+  },
+
+  completePlaidUpdate(
+    itemId: number,
+  ): Promise<{ job_id?: number; status?: string }> {
+    return request<{ job_id?: number; status?: string }>(
+      `/plaid/items/${itemId}/update-complete`,
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+      },
+    );
+  },
+
+  resolvePlaidTransaction(
+    id: number,
+    amountMinor: number,
+    fxRate: string,
+  ): Promise<Transaction> {
+    return request<Transaction>(`/plaid/transactions/${id}/resolve`, {
+      method: "POST",
+      body: JSON.stringify({ amount_minor: amountMinor, fx_rate: fxRate }),
+    });
+  },
+
+  unlinkPlaidItem(itemId: number): Promise<void> {
+    return request<void>(`/plaid/items/${itemId}`, { method: "DELETE" });
   },
 };

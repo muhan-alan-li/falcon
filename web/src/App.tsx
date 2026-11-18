@@ -1,26 +1,36 @@
 import { Navigate, Route, Routes } from "react-router-dom";
-import { LegacyRedirect, SpaceLayout } from "./components/SpaceLayout";
+import { LegacyRedirect, UserLayout } from "./components/UserLayout";
+import { ConnectionsPage } from "./pages/ConnectionsPage";
 import { DashboardPage } from "./pages/DashboardPage";
-import { TransactionsPage } from "./pages/TransactionsPage";
-import { TransactionFormPage } from "./pages/TransactionFormPage";
-import { SetupPage } from "./pages/SetupPage";
-import { ImportsPage } from "./pages/ImportsPage";
+import { OnboardingPage } from "./pages/OnboardingPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { ReviewPage } from "./pages/ReviewPage";
+import { TransactionFormPage } from "./pages/TransactionFormPage";
+import { TransactionsPage } from "./pages/TransactionsPage";
 
 export function App() {
   return (
     <Routes>
-      <Route path="/s/:spaceId" element={<SpaceLayout />}>
+      <Route path="/u/:userId" element={<UserLayout />}>
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<DashboardPage />} />
         <Route path="transactions" element={<TransactionsPage />} />
-        <Route path="transactions/new" element={<TransactionFormPage mode="new" />} />
+        <Route
+          path="transactions/new"
+          element={<TransactionFormPage mode="new" />}
+        />
         <Route
           path="transactions/:id/edit"
           element={<TransactionFormPage mode="edit" />}
         />
-        <Route path="setup" element={<SetupPage />} />
-        <Route path="imports" element={<ImportsPage />} />
+        <Route path="review" element={<ReviewPage />} />
+        <Route path="setup" element={<Navigate to="../review" replace />} />
+        <Route
+          path="imports"
+          element={<Navigate to="../transactions" replace />}
+        />
+        <Route path="connections" element={<ConnectionsPage />} />
+        <Route path="onboarding" element={<OnboardingPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
       <Route path="*" element={<LegacyRedirect />} />

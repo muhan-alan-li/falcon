@@ -17,7 +17,7 @@ describe("parseFilters", () => {
   it("reads the filter values", () => {
     const filters = parseFilters(
       new URLSearchParams(
-        "account_id=2&label_id=3&unlabeled=1&excluded=true&from=2026-10-01&to=2026-10-31&q=store&sort=amount_asc&page_size=10&select=1",
+        "account_id=2&label_id=3&unlabeled=1&excluded=true&pending=pending&needs_review=1&from=2026-10-01&to=2026-10-31&q=store&sort=amount_asc&page_size=10&select=1",
       ),
     );
     expect(filters).toEqual({
@@ -25,6 +25,8 @@ describe("parseFilters", () => {
       labelId: "3",
       unlabeled: true,
       excluded: "true",
+      pending: "pending",
+      needsReview: true,
       from: "2026-10-01",
       to: "2026-10-31",
       q: "store",
@@ -36,11 +38,21 @@ describe("parseFilters", () => {
 
   it("ignores an unknown sort and page size", () => {
     const filters = parseFilters(
-      new URLSearchParams("sort=bad&page_size=1000&excluded=maybe"),
+      new URLSearchParams("sort=bad&page_size=1000&excluded=maybe&pending=bad"),
     );
     expect(filters.sort).toBe("date_desc");
     expect(filters.pageSize).toBe("fit");
     expect(filters.excluded).toBe("");
+    expect(filters.pending).toBe("all");
+    expect(filters.needsReview).toBe(false);
+  });
+
+  it("reads pending posted and needs review values", () => {
+    const filters = parseFilters(
+      new URLSearchParams("pending=posted&needs_review=1"),
+    );
+    expect(filters.pending).toBe("posted");
+    expect(filters.needsReview).toBe(true);
   });
 });
 
@@ -54,12 +66,16 @@ describe("filtersToSearch", () => {
       {
         ...DEFAULT_FILTERS,
         q: "store",
+        pending: "pending",
+        needsReview: true,
         pageSize: "10",
         select: true,
       },
       20,
     );
     expect(params.get("q")).toBe("store");
+    expect(params.get("pending")).toBe("pending");
+    expect(params.get("needs_review")).toBe("1");
     expect(params.get("page_size")).toBe("10");
     expect(params.get("select")).toBe("1");
     expect(params.get("offset")).toBe("20");
@@ -87,6 +103,8 @@ describe("toApiQuery", () => {
         labelId: "3",
         unlabeled: true,
         excluded: "false",
+        pending: "pending",
+        needsReview: true,
         from: "2026-10-01",
         to: "2026-10-31",
         q: "store",
@@ -97,11 +115,13 @@ describe("toApiQuery", () => {
       1,
     );
     expect(query).toEqual({
-      space_id: 1,
+      user_id: 1,
       account_id: 2,
       label_id: 3,
       unlabeled: true,
       excluded: false,
+      pending: "pending",
+      needs_review: true,
       from: "2026-10-01",
       to: "2026-10-31",
       q: "store",
@@ -113,7 +133,7 @@ describe("toApiQuery", () => {
 
   it("omits empty values", () => {
     expect(toApiQuery(DEFAULT_FILTERS, 0, 20, 1)).toEqual({
-      space_id: 1,
+      user_id: 1,
       sort: "date_desc",
       limit: 20,
       offset: 0,
@@ -125,7 +145,15 @@ describe("hasActiveFilters", () => {
   it("detects an active filter", () => {
     expect(hasActiveFilters(DEFAULT_FILTERS)).toBe(false);
     expect(hasActiveFilters({ ...DEFAULT_FILTERS, q: "store" })).toBe(true);
-    expect(hasActiveFilters({ ...DEFAULT_FILTERS, sort: "date_asc" })).toBe(true);
+    expect(hasActiveFilters({ ...DEFAULT_FILTERS, sort: "date_asc" })).toBe(
+      true,
+    );
+    expect(hasActiveFilters({ ...DEFAULT_FILTERS, pending: "posted" })).toBe(
+      true,
+    );
+    expect(hasActiveFilters({ ...DEFAULT_FILTERS, needsReview: true })).toBe(
+      true,
+    );
   });
 });
 

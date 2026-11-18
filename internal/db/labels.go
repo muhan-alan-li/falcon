@@ -11,12 +11,12 @@ const timeLayout = time.RFC3339
 
 func parseNow() time.Time { return time.Now().UTC().Truncate(time.Second) }
 
-func (s *Store) CreateLabel(ctx context.Context, spaceID int64, name string) (domain.Label, error) {
-	if spaceID <= 0 {
-		return domain.Label{}, domain.Invalid("space_id", "space is required")
+func (s *Store) CreateLabel(ctx context.Context, userID int64, name string) (domain.Label, error) {
+	if userID <= 0 {
+		return domain.Label{}, domain.Invalid("user_id", "user is required")
 	}
-	if _, err := s.GetSpaceByID(ctx, spaceID); err != nil {
-		return domain.Label{}, domain.Invalid("space_id", "space does not exist")
+	if _, err := s.GetUser(ctx, userID); err != nil {
+		return domain.Label{}, domain.Invalid("user_id", "user does not exist")
 	}
 	name, err := domain.ValidateLabelName(name)
 	if err != nil {
@@ -24,8 +24,8 @@ func (s *Store) CreateLabel(ctx context.Context, spaceID int64, name string) (do
 	}
 	created := parseNow()
 	res, err := s.DB.ExecContext(ctx,
-		`INSERT INTO labels (space_id, name, created_at) VALUES (?, ?, ?)`,
-		spaceID, name, created.Format(timeLayout))
+		`INSERT INTO labels (user_id, name, created_at) VALUES (?, ?, ?)`,
+		userID, name, created.Format(timeLayout))
 	if err != nil {
 		return domain.Label{}, mapErr(err)
 	}
@@ -33,7 +33,7 @@ func (s *Store) CreateLabel(ctx context.Context, spaceID int64, name string) (do
 	if err != nil {
 		return domain.Label{}, err
 	}
-	return domain.Label{ID: id, SpaceID: spaceID, Name: name, CreatedAt: created}, nil
+	return domain.Label{ID: id, UserID: userID, Name: name, CreatedAt: created}, nil
 }
 
 func (s *Store) GetLabel(ctx context.Context, id int64) (domain.Label, error) {
@@ -42,8 +42,8 @@ func (s *Store) GetLabel(ctx context.Context, id int64) (domain.Label, error) {
 		created string
 	)
 	err := s.DB.QueryRowContext(ctx,
-		`SELECT id, space_id, name, created_at FROM labels WHERE id = ?`, id).
-		Scan(&l.ID, &l.SpaceID, &l.Name, &created)
+		`SELECT id, user_id, name, created_at FROM labels WHERE id = ?`, id).
+		Scan(&l.ID, &l.UserID, &l.Name, &created)
 	if err != nil {
 		return domain.Label{}, mapErr(err)
 	}
@@ -51,16 +51,16 @@ func (s *Store) GetLabel(ctx context.Context, id int64) (domain.Label, error) {
 	return l, err
 }
 
-// ListLabels returns the labels of one space. A zero spaceID returns all.
-func (s *Store) ListLabels(ctx context.Context, spaceID int64) ([]domain.LabelWithCount, error) {
+// ListLabels returns the labels of one user. A zero userID returns all.
+func (s *Store) ListLabels(ctx context.Context, userID int64) ([]domain.LabelWithCount, error) {
 	query := `
-		SELECT l.id, l.space_id, l.name, l.created_at, COUNT(t.id)
+		SELECT l.id, l.user_id, l.name, l.created_at, COUNT(t.id)
 		FROM labels l
 		LEFT JOIN transactions t ON t.label_id = l.id AND t.deleted_at IS NULL`
 	args := []any{}
-	if spaceID > 0 {
-		query += ` WHERE l.space_id = ?`
-		args = append(args, spaceID)
+	if userID > 0 {
+		query += ` WHERE l.user_id = ?`
+		args = append(args, userID)
 	}
 	query += ` GROUP BY l.id ORDER BY l.name`
 	rows, err := s.DB.QueryContext(ctx, query, args...)
@@ -74,7 +74,7 @@ func (s *Store) ListLabels(ctx context.Context, spaceID int64) ([]domain.LabelWi
 			l       domain.LabelWithCount
 			created string
 		)
-		if err := rows.Scan(&l.ID, &l.SpaceID, &l.Name, &created, &l.TransactionCount); err != nil {
+		if err := rows.Scan(&l.ID, &l.UserID, &l.Name, &created, &l.TransactionCount); err != nil {
 			return nil, mapErr(err)
 		}
 		l.CreatedAt, err = parseTime(created)

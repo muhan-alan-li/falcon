@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"strings"
 
 	"github.com/muhan-alan-li/falcon/internal/domain"
@@ -11,8 +12,10 @@ import (
 const transactionSelect = `
 	SELECT t.id, t.account_id, a.name, t.external_id, t.posted_on, t.transacted_on,
 		t.amount_minor, t.currency, t.payee, t.memo, t.label_id, l.name,
-		t.excluded, t.deleted_at, t.source_import_id, i.file_name,
-		t.created_at, t.updated_at
+		t.excluded, t.deleted_at, t.deleted_by, t.source, t.pending,
+		t.reviewed, t.original_amount_minor, t.original_currency, t.fx_rate,
+		t.needs_review, t.review_reason, t.user_edited_fields,
+		t.source_import_id, i.file_name, t.created_at, t.updated_at
 	FROM transactions t
 	JOIN accounts a ON a.id = t.account_id
 	LEFT JOIN labels l ON l.id = t.label_id
@@ -25,14 +28,19 @@ func scanTransaction(row rowScanner) (domain.Transaction, error) {
 		labelID                sql.NullInt64
 		labelName              sql.NullString
 		deletedAt              sql.NullString
+		origAmount             sql.NullInt64
 		sourceImportID         sql.NullInt64
 		sourceFileName         sql.NullString
 		createdAt, updatedAt   string
+		pending, reviewed      int
+		needsReview            int
 	)
 	err := row.Scan(&t.ID, &t.AccountID, &t.AccountName, &externalID, &t.PostedOn,
 		&transacted, &t.AmountMinor, &t.Currency, &t.Payee, &t.Memo,
-		&labelID, &labelName, &t.Excluded, &deletedAt, &sourceImportID,
-		&sourceFileName, &createdAt, &updatedAt)
+		&labelID, &labelName, &t.Excluded, &deletedAt, &t.DeletedBy, &t.Source, &pending,
+		&reviewed, &origAmount, &t.OriginalCurrency, &t.FxRate,
+		&needsReview, &t.ReviewReason, &t.UserEditedFields,
+		&sourceImportID, &sourceFileName, &createdAt, &updatedAt)
 	if err != nil {
 		return domain.Transaction{}, mapErr(err)
 	}
@@ -55,12 +63,19 @@ func scanTransaction(row rowScanner) (domain.Transaction, error) {
 		}
 		t.DeletedAt = &ts
 	}
+	if origAmount.Valid {
+		v := origAmount.Int64
+		t.OriginalAmountMinor = &v
+	}
 	if sourceImportID.Valid {
 		t.SourceImportID = &sourceImportID.Int64
 	}
 	if sourceFileName.Valid {
 		t.SourceFileName = &sourceFileName.String
 	}
+	t.Pending = pending != 0
+	t.Reviewed = reviewed != 0
+	t.NeedsReview = needsReview != 0
 	t.CreatedAt, err = parseTime(createdAt)
 	if err != nil {
 		return domain.Transaction{}, err
@@ -96,17 +111,17 @@ func (s *Store) CreateTransaction(ctx context.Context, t domain.Transaction) (do
 		if err != nil {
 			return domain.Transaction{}, domain.Invalid("label_id", "label does not exist")
 		}
-		if label.SpaceID != account.SpaceID {
+		if label.UserID != account.UserID {
 			return domain.Transaction{}, domain.Invalid("label_id",
-				"label is in another space")
+				"label belongs to another user")
 		}
 	}
 	now := parseNow().Format(timeLayout)
 	res, err := s.DB.ExecContext(ctx, `
 		INSERT INTO transactions (account_id, external_id, posted_on, transacted_on,
 			amount_minor, currency, payee, memo, label_id, excluded, deleted_at,
-			source_import_id, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)`,
+			source_import_id, source, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 'manual', ?, ?)`,
 		t.AccountID, nullString(t.ExternalID), t.PostedOn, nullString(t.TransactedOn),
 		t.AmountMinor, t.Currency, t.Payee, t.Memo, nullInt(t.LabelID),
 		boolInt(t.Excluded), now, now)
@@ -131,10 +146,18 @@ func (s *Store) UpdateTransaction(ctx context.Context, id int64, p domain.Transa
 	}
 	sets := []string{}
 	args := []any{}
-	if p.AccountID != nil {
+	edited := current.UserEditedFields
+	if p.AccountID != nil && *p.AccountID != current.AccountID {
+		if current.Source == "plaid" {
+			return domain.Transaction{}, fmt.Errorf("%w: cannot change account for a plaid transaction", domain.ErrConflict)
+		}
 		next, err := s.GetAccount(ctx, *p.AccountID)
 		if err != nil {
 			return domain.Transaction{}, domain.Invalid("account_id", "account does not exist")
+		}
+		if next.UserID != account.UserID {
+			return domain.Transaction{}, domain.Invalid("account_id",
+				"account belongs to another user")
 		}
 		account = next
 		sets = append(sets, "account_id = ?", "currency = ?")
@@ -144,22 +167,44 @@ func (s *Store) UpdateTransaction(ctx context.Context, id int64, p domain.Transa
 		if err := domain.ValidateDate(*p.PostedOn, "posted_on"); err != nil {
 			return domain.Transaction{}, err
 		}
-		sets = append(sets, "posted_on = ?")
-		args = append(args, *p.PostedOn)
+		if *p.PostedOn != current.PostedOn {
+			sets = append(sets, "posted_on = ?")
+			args = append(args, *p.PostedOn)
+			if current.Source == "plaid" {
+				edited = addEditedField(edited, "posted_on")
+			}
+		}
 	}
 	if p.TransactedOn != nil {
 		if err := domain.ValidateDate(*p.TransactedOn, "transacted_on"); err != nil {
 			return domain.Transaction{}, err
 		}
-		sets = append(sets, "transacted_on = ?")
-		args = append(args, *p.TransactedOn)
+		cur := ""
+		if current.TransactedOn != nil {
+			cur = *current.TransactedOn
+		}
+		if *p.TransactedOn != cur {
+			sets = append(sets, "transacted_on = ?")
+			args = append(args, *p.TransactedOn)
+			if current.Source == "plaid" {
+				edited = addEditedField(edited, "transacted_on")
+			}
+		}
 	}
 	if p.ClearTransactedOn {
 		sets = append(sets, "transacted_on = NULL")
+		if current.Source == "plaid" && current.TransactedOn != nil {
+			edited = addEditedField(edited, "transacted_on")
+		}
 	}
 	if p.AmountMinor != nil {
-		sets = append(sets, "amount_minor = ?")
-		args = append(args, *p.AmountMinor)
+		if *p.AmountMinor != current.AmountMinor {
+			sets = append(sets, "amount_minor = ?")
+			args = append(args, *p.AmountMinor)
+			if current.Source == "plaid" {
+				edited = addEditedField(edited, "amount_minor")
+			}
+		}
 	}
 	if p.Payee != nil {
 		payee := strings.TrimSpace(*p.Payee)
@@ -169,24 +214,34 @@ func (s *Store) UpdateTransaction(ctx context.Context, id int64, p domain.Transa
 		if len(payee) > domain.MaxPayee {
 			return domain.Transaction{}, domain.Invalid("payee", "payee is too long")
 		}
-		sets = append(sets, "payee = ?")
-		args = append(args, payee)
+		if payee != current.Payee {
+			sets = append(sets, "payee = ?")
+			args = append(args, payee)
+			if current.Source == "plaid" {
+				edited = addEditedField(edited, "payee")
+			}
+		}
 	}
 	if p.Memo != nil {
 		if len(*p.Memo) > domain.MaxMemo {
 			return domain.Transaction{}, domain.Invalid("memo", "memo is too long")
 		}
-		sets = append(sets, "memo = ?")
-		args = append(args, *p.Memo)
+		if *p.Memo != current.Memo {
+			sets = append(sets, "memo = ?")
+			args = append(args, *p.Memo)
+			if current.Source == "plaid" {
+				edited = addEditedField(edited, "memo")
+			}
+		}
 	}
 	if p.LabelID != nil {
 		label, err := s.GetLabel(ctx, *p.LabelID)
 		if err != nil {
 			return domain.Transaction{}, domain.Invalid("label_id", "label does not exist")
 		}
-		if label.SpaceID != account.SpaceID {
+		if label.UserID != account.UserID {
 			return domain.Transaction{}, domain.Invalid("label_id",
-				"label is in another space")
+				"label belongs to another user")
 		}
 		sets = append(sets, "label_id = ?")
 		args = append(args, *p.LabelID)
@@ -197,6 +252,14 @@ func (s *Store) UpdateTransaction(ctx context.Context, id int64, p domain.Transa
 	if p.Excluded != nil {
 		sets = append(sets, "excluded = ?")
 		args = append(args, boolInt(*p.Excluded))
+	}
+	if p.Reviewed != nil {
+		sets = append(sets, "reviewed = ?")
+		args = append(args, boolInt(*p.Reviewed))
+	}
+	if current.Source == "plaid" && edited != current.UserEditedFields {
+		sets = append(sets, "user_edited_fields = ?")
+		args = append(args, edited)
 	}
 	sets = append(sets, "updated_at = ?")
 	args = append(args, parseNow().Format(timeLayout))
@@ -210,10 +273,34 @@ func (s *Store) UpdateTransaction(ctx context.Context, id int64, p domain.Transa
 	return s.GetTransaction(ctx, id)
 }
 
+func addEditedField(fields, name string) string {
+	for _, f := range strings.Split(fields, ",") {
+		if f == name {
+			return fields
+		}
+	}
+	if fields == "" {
+		return name
+	}
+	return fields + "," + name
+}
+
+func hasEditedField(fields, name string) bool {
+	if fields == "" {
+		return false
+	}
+	for _, f := range strings.Split(fields, ",") {
+		if f == name {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Store) SoftDeleteTransaction(ctx context.Context, id int64) error {
 	now := parseNow().Format(timeLayout)
 	res, err := s.DB.ExecContext(ctx,
-		`UPDATE transactions SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
+		`UPDATE transactions SET deleted_at = ?, deleted_by = 'user', updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
 		now, now, id)
 	if err != nil {
 		return mapErr(err)
@@ -240,7 +327,7 @@ func (s *Store) SoftDeleteTransactions(ctx context.Context, ids []int64) (int, e
 		placeholders[i] = "?"
 		args = append(args, id)
 	}
-	query := `UPDATE transactions SET deleted_at = ?, updated_at = ?
+	query := `UPDATE transactions SET deleted_at = ?, deleted_by = 'user', updated_at = ?
 		WHERE deleted_at IS NULL AND id IN (` + strings.Join(placeholders, ",") + `)`
 	res, err := s.DB.ExecContext(ctx, query, args...)
 	if err != nil {
@@ -262,8 +349,8 @@ func (s *Store) ListTransactions(ctx context.Context, f domain.TransactionFilter
 	}
 	err := s.DB.QueryRowContext(ctx, `
 		SELECT COUNT(*),
-			COALESCE(SUM(CASE WHEN t.excluded = 0 THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN t.excluded = 0 THEN t.amount_minor ELSE 0 END), 0)
+			COALESCE(SUM(CASE WHEN t.excluded = 0 AND t.needs_review = 0 THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN t.excluded = 0 AND t.needs_review = 0 THEN t.amount_minor ELSE 0 END), 0)
 		FROM transactions t WHERE `+where, args...).
 		Scan(&page.TotalCount, &page.IncludedCount, &page.TotalMinor)
 	if err != nil {
@@ -297,9 +384,9 @@ func buildWhere(f domain.TransactionFilter) (string, []any) {
 	if !f.IncludeDeleted {
 		clauses = append(clauses, "t.deleted_at IS NULL")
 	}
-	if f.SpaceID > 0 {
-		clauses = append(clauses, "EXISTS (SELECT 1 FROM accounts a2 WHERE a2.id = t.account_id AND a2.space_id = ?)")
-		args = append(args, f.SpaceID)
+	if f.UserID > 0 {
+		clauses = append(clauses, "EXISTS (SELECT 1 FROM accounts a2 WHERE a2.id = t.account_id AND a2.user_id = ?)")
+		args = append(args, f.UserID)
 	}
 	if f.AccountID != nil {
 		clauses = append(clauses, "t.account_id = ?")
@@ -328,6 +415,18 @@ func buildWhere(f domain.TransactionFilter) (string, []any) {
 	if f.Excluded != nil {
 		clauses = append(clauses, "t.excluded = ?")
 		args = append(args, boolInt(*f.Excluded))
+	}
+	if f.Pending != nil {
+		clauses = append(clauses, "t.pending = ?")
+		args = append(args, boolInt(*f.Pending))
+	}
+	if f.NeedsReview != nil {
+		clauses = append(clauses, "t.needs_review = ?")
+		args = append(args, boolInt(*f.NeedsReview))
+	}
+	if f.Reviewed != nil {
+		clauses = append(clauses, "t.reviewed = ?")
+		args = append(args, boolInt(*f.Reviewed))
 	}
 	if len(clauses) == 0 {
 		return "1 = 1", args

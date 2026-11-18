@@ -684,3 +684,48 @@ td.empty .form-actions {
 .pager .btn-danger {
   margin-left: auto;
 }
+
+.payee-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--pill);
+  color: var(--ink-soft);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.chip-muted {
+  color: var(--muted);
+}
+
+.review-row {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.review-input {
+  width: 140px;
+}
+
+.dashboard-sync {
+  margin-bottom: 16px;
+}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api } from "../api/client";
+import { ApiError, api } from "../api/client";
 import { FilterPanel } from "../components/FilterPanel";
 import { Notice } from "../components/Notice";
 import { PageHead } from "../components/PageHead";
@@ -8,7 +8,9 @@ import { TransactionTable } from "../components/TransactionTable";
 import { useBestFitLimit } from "../hooks/useBestFitLimit";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useQuery } from "../hooks/useQuery";
-import { useSpaceId } from "../hooks/useSpaceId";
+import { useSession } from "../hooks/useSession";
+import { useUserId } from "../hooks/useUserId";
+import { formatTimestamp } from "../lib/period";
 import {
   effectiveLimit,
   filtersToSearch,
@@ -20,7 +22,9 @@ import {
 
 export function TransactionsPage() {
   useDocumentTitle("Transactions");
-  const spaceId = useSpaceId();
+  const userId = useUserId();
+  const session = useSession();
+  const readOnly = session !== null && session.user.id !== userId;
   const [params, setParams] = useSearchParams();
   const filters = useMemo(() => parseFilters(params), [params]);
   const offsetRaw = params.get("offset") ?? "";
@@ -30,15 +34,14 @@ export function TransactionsPage() {
   const pagerRef = useRef<HTMLDivElement>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [dataVersion, setDataVersion] = useState(0);
+  const [newSync, setNewSync] = useState<string | null>(null);
+  const lastSyncRef = useRef<string | null>(null);
 
   const accounts = useQuery(
-    (signal) => api.listAccounts(spaceId, signal),
-    [spaceId],
+    (signal) => api.listAccounts(userId, signal),
+    [userId],
   );
-  const labels = useQuery(
-    (signal) => api.listLabels(spaceId, signal),
-    [spaceId],
-  );
+  const labels = useQuery((signal) => api.listLabels(userId, signal), [userId]);
   const filterKey = filtersToSearch(filters, offset).toString();
 
   const fitLimit = useBestFitLimit(
@@ -52,8 +55,8 @@ export function TransactionsPage() {
 
   const pageQuery = useQuery(
     (signal) =>
-      api.listTransactions(toApiQuery(filters, offset, limit, spaceId), signal),
-    [filterKey, limit, spaceId],
+      api.listTransactions(toApiQuery(filters, offset, limit, userId), signal),
+    [filterKey, limit, userId],
   );
 
   useEffect(() => {
@@ -61,6 +64,67 @@ export function TransactionsPage() {
       setDataVersion(pageQuery.data.transactions.length);
     }
   }, [pageQuery.data]);
+
+  useEffect(() => {
+    let stopped = false;
+    let timer: number | null = null;
+    let failures = 0;
+
+    const schedule = () => {
+      if (!stopped) {
+        timer = window.setTimeout(tick, 60000);
+      }
+    };
+
+    const tick = async () => {
+      if (stopped) {
+        return;
+      }
+      if (document.visibilityState !== "visible") {
+        schedule();
+        return;
+      }
+      try {
+        const items = await api.listPlaidItems(userId);
+        if (stopped) {
+          return;
+        }
+        const newest = items.reduce<string | null>((best, item) => {
+          if (!item.last_synced_at) {
+            return best;
+          }
+          return !best || item.last_synced_at > best
+            ? item.last_synced_at
+            : best;
+        }, null);
+        if (newest) {
+          if (lastSyncRef.current === null) {
+            lastSyncRef.current = newest;
+          } else if (newest > lastSyncRef.current) {
+            setNewSync(newest);
+          }
+        }
+        failures = 0;
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.code === "plaid_disabled") {
+          return;
+        }
+        failures += 1;
+        if (failures >= 5) {
+          return;
+        }
+      }
+      schedule();
+    };
+
+    schedule();
+    return () => {
+      stopped = true;
+      if (timer !== null) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, [userId]);
 
   useEffect(() => {
     const data = pageQuery.data;
@@ -98,9 +162,12 @@ export function TransactionsPage() {
   }
 
   function toggleSelect() {
-    setParams(filtersToSearch({ ...filters, select: !filters.select }, offset), {
-      replace: true,
-    });
+    setParams(
+      filtersToSearch({ ...filters, select: !filters.select }, offset),
+      {
+        replace: true,
+      },
+    );
   }
 
   function handleChanged() {
@@ -126,11 +193,22 @@ export function TransactionsPage() {
       <PageHead
         title="Transactions"
         actions={
-          <Link to={`/s/${spaceId}/transactions/new`} className="btn btn-primary">
-            New transaction
-          </Link>
+          readOnly ? undefined : (
+            <Link
+              to={`/u/${userId}/transactions/new`}
+              className="btn btn-primary"
+            >
+              New transaction
+            </Link>
+          )
         }
       />
+
+      {readOnly ? (
+        <Notice kind="ok" title="View only.">
+          You can view this user's transactions. You can only edit your own.
+        </Notice>
+      ) : null}
 
       <FilterPanel
         filters={filters}
@@ -140,6 +218,22 @@ export function TransactionsPage() {
         onClear={clearFilters}
       />
 
+      {newSync ? (
+        <Notice kind="ok" title="New transactions.">
+          A bank sync finished at {formatTimestamp(newSync)}.{" "}
+          <button
+            type="button"
+            className="link-small"
+            onClick={() => {
+              lastSyncRef.current = newSync;
+              setNewSync(null);
+              pageQuery.reload();
+            }}
+          >
+            Reload the list
+          </button>
+        </Notice>
+      ) : null}
       {mutationError ? <Notice>{mutationError}</Notice> : null}
       {accounts.error ? <Notice>{accounts.error}</Notice> : null}
       {labels.error ? <Notice>{labels.error}</Notice> : null}
@@ -159,6 +253,7 @@ export function TransactionsPage() {
           onChanged={handleChanged}
           onDeleted={handleDeleted}
           onError={setMutationError}
+          readOnly={readOnly}
         />
       ) : pageQuery.loading ? (
         <p className="muted">Loading transactions…</p>

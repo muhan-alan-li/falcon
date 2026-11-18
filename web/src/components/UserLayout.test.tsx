@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { SpaceLayout } from "./SpaceLayout";
+import { UserLayout } from "./UserLayout";
 
 function json(body: unknown): Promise<Response> {
   return Promise.resolve(
@@ -14,9 +20,9 @@ function json(body: unknown): Promise<Response> {
 
 const session = {
   user: { id: 1, name: "Alex", email: "alex.work@example.com" },
-  spaces: [
-    { id: 1, kind: "personal", name: "Alex" },
-    { id: 3, kind: "shared", name: "Shared" },
+  users: [
+    { id: 1, name: "Alex", email: "alex.work@example.com" },
+    { id: 3, name: "Sam", email: "sam@example.com" },
   ],
 };
 
@@ -25,7 +31,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderSpace(path: string) {
+function renderUsers(path: string) {
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL) => {
@@ -38,7 +44,7 @@ function renderSpace(path: string) {
   render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/s/:spaceId" element={<SpaceLayout />}>
+        <Route path="/u/:userId" element={<UserLayout />}>
           <Route path="transactions" element={<p>Transactions page</p>} />
           <Route path="dashboard" element={<p>Dashboard page</p>} />
         </Route>
@@ -47,21 +53,21 @@ function renderSpace(path: string) {
   );
 }
 
-describe("SpaceLayout", () => {
-  it("lists the spaces of the user and marks the active space", async () => {
-    renderSpace("/s/1/transactions");
+describe("UserLayout", () => {
+  it("lists the users and marks the viewed user", async () => {
+    renderUsers("/u/1/transactions");
 
-    const picker = await screen.findByLabelText("Active space");
+    const picker = await screen.findByLabelText("Viewing user");
     expect(picker).toHaveValue("1");
     expect(screen.getByRole("option", { name: "Alex" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Shared" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Sam" })).toBeInTheDocument();
     expect(screen.getByText("Transactions page")).toBeInTheDocument();
   });
 
-  it("keeps the current page when the user changes the space", async () => {
-    renderSpace("/s/1/transactions");
+  it("keeps the current page when the user changes the view", async () => {
+    renderUsers("/u/1/transactions");
 
-    const picker = await screen.findByLabelText("Active space");
+    const picker = await screen.findByLabelText("Viewing user");
     fireEvent.change(picker, { target: { value: "3" } });
 
     await waitFor(() => {
@@ -70,8 +76,8 @@ describe("SpaceLayout", () => {
     expect(screen.getByText("Transactions page")).toBeInTheDocument();
   });
 
-  it("sends a user with an unknown space to the first space", async () => {
-    renderSpace("/s/99/transactions");
+  it("sends a user with an unknown user id to the current user", async () => {
+    renderUsers("/u/99/transactions");
 
     expect(await screen.findByText("Dashboard page")).toBeInTheDocument();
   });

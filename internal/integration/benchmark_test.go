@@ -40,12 +40,8 @@ func BenchmarkListTransactions100(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	space, err := st.PersonalSpace(ctx, user.ID)
-	if err != nil {
-		b.Fatal(err)
-	}
 	account, err := st.CreateAccount(ctx, domain.Account{
-		SpaceID:  space.ID,
+		UserID:   user.ID,
 		Name:     "Amex",
 		Type:     domain.AccountCreditCard,
 		Currency: "CAD",

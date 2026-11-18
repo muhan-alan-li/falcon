@@ -19,13 +19,14 @@ func (t AccountType) Valid() bool {
 }
 
 type Account struct {
-	ID        int64       `json:"id"`
-	SpaceID   int64       `json:"space_id"`
-	Name      string      `json:"name"`
-	Type      AccountType `json:"type"`
-	Currency  string      `json:"currency"`
-	Format    string      `json:"format"`
-	CreatedAt time.Time   `json:"created_at"`
+	ID          int64       `json:"id"`
+	UserID      int64       `json:"user_id"`
+	Name        string      `json:"name"`
+	Type        AccountType `json:"type"`
+	Currency    string      `json:"currency"`
+	Format      string      `json:"format"`
+	PlaidLinked bool        `json:"plaid_linked"`
+	CreatedAt   time.Time   `json:"created_at"`
 }
 
 type Import struct {
@@ -44,7 +45,7 @@ type Import struct {
 
 type Label struct {
 	ID        int64     `json:"id"`
-	SpaceID   int64     `json:"space_id"`
+	UserID    int64     `json:"user_id"`
 	Name      string    `json:"name"`
 	CreatedAt time.Time `json:"created_at"`
 }
@@ -55,30 +56,40 @@ type LabelWithCount struct {
 }
 
 type Transaction struct {
-	ID             int64      `json:"id"`
-	AccountID      int64      `json:"account_id"`
-	AccountName    string     `json:"account_name,omitempty"`
-	ExternalID     *string    `json:"external_id"`
-	PostedOn       string     `json:"posted_on"`
-	TransactedOn   *string    `json:"transacted_on"`
-	AmountMinor    int64      `json:"amount_minor"`
-	Currency       string     `json:"currency"`
-	Payee          string     `json:"payee"`
-	Memo           string     `json:"memo"`
-	LabelID        *int64     `json:"label_id"`
-	LabelName      *string    `json:"label_name"`
-	Excluded       bool       `json:"excluded"`
-	DeletedAt      *time.Time `json:"deleted_at"`
-	SourceImportID *int64     `json:"source_import_id"`
-	SourceFileName *string    `json:"source_file_name"`
-	CreatedAt      time.Time  `json:"created_at"`
-	UpdatedAt      time.Time  `json:"updated_at"`
+	ID                  int64      `json:"id"`
+	AccountID           int64      `json:"account_id"`
+	AccountName         string     `json:"account_name,omitempty"`
+	ExternalID          *string    `json:"external_id"`
+	PostedOn            string     `json:"posted_on"`
+	TransactedOn        *string    `json:"transacted_on"`
+	AmountMinor         int64      `json:"amount_minor"`
+	Currency            string     `json:"currency"`
+	Payee               string     `json:"payee"`
+	Memo                string     `json:"memo"`
+	LabelID             *int64     `json:"label_id"`
+	LabelName           *string    `json:"label_name"`
+	Excluded            bool       `json:"excluded"`
+	DeletedAt           *time.Time `json:"deleted_at"`
+	DeletedBy           string     `json:"deleted_by"`
+	Source              string     `json:"source"`
+	SourceImportID      *int64     `json:"source_import_id"`
+	SourceFileName      *string    `json:"source_file_name"`
+	Pending             bool       `json:"pending"`
+	Reviewed            bool       `json:"reviewed"`
+	OriginalAmountMinor *int64     `json:"original_amount_minor"`
+	OriginalCurrency    string     `json:"original_currency"`
+	FxRate              string     `json:"fx_rate"`
+	NeedsReview         bool       `json:"needs_review"`
+	ReviewReason        string     `json:"review_reason"`
+	UserEditedFields    string     `json:"-"`
+	CreatedAt           time.Time  `json:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at"`
 }
 
 // TransactionFilter selects transactions. A zero Limit means all rows.
-// A zero SpaceID does not filter by space.
+// A zero UserID does not filter by user.
 type TransactionFilter struct {
-	SpaceID        int64
+	UserID         int64
 	AccountID      *int64
 	LabelID        *int64
 	Unlabeled      bool
@@ -86,6 +97,9 @@ type TransactionFilter struct {
 	To             string
 	Query          string
 	Excluded       *bool
+	Pending        *bool
+	NeedsReview    *bool
+	Reviewed       *bool
 	IncludeDeleted bool
 	Limit          int
 	Offset         int
@@ -113,6 +127,7 @@ type TransactionPatch struct {
 	LabelID           *int64
 	ClearLabel        bool
 	Excluded          *bool
+	Reviewed          *bool
 }
 
 type Budget struct {
@@ -150,6 +165,8 @@ type Dashboard struct {
 	ExpenseCount         int             `json:"expense_count"`
 	AverageDaily         int64           `json:"average_daily"`
 	LargestExpense       int64           `json:"largest_expense"`
+	NeedsReviewCount     int             `json:"needs_review_count"`
+	IncludesPending      bool            `json:"includes_pending"`
 	Categories           []CategorySpend `json:"categories"`
 	Merchants            []MerchantSpend `json:"merchants"`
 	Recent               []Transaction   `json:"recent"`
@@ -162,14 +179,6 @@ type Dashboard struct {
 	OverBudgetMinor      int64           `json:"over_budget_minor"`
 }
 
-// SpaceKind is the sharing scope of a space.
-type SpaceKind string
-
-const (
-	SpacePersonal SpaceKind = "personal"
-	SpaceShared   SpaceKind = "shared"
-)
-
 // User is one person who signs in.
 type User struct {
 	ID    int64  `json:"id"`
@@ -177,16 +186,9 @@ type User struct {
 	Email string `json:"email,omitempty"`
 }
 
-// Space holds accounts, labels, and budgets. A user is a member of each
-// space that the user can access.
-type Space struct {
-	ID   int64     `json:"id"`
-	Kind SpaceKind `json:"kind"`
-	Name string    `json:"name"`
-}
-
-// Session is the identity of one request and the spaces of that user.
+// Session is the identity of one request and every user that the request can view.
 type Session struct {
-	User   User    `json:"user"`
-	Spaces []Space `json:"spaces"`
+	User         User   `json:"user"`
+	Users        []User `json:"users"`
+	PlaidEnabled bool   `json:"plaid_enabled"`
 }

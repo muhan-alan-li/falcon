@@ -6,21 +6,26 @@ import (
 	"github.com/muhan-alan-li/falcon/internal/domain"
 )
 
+const accountPlaidLinked = `EXISTS(
+	SELECT 1 FROM plaid_accounts pa
+	WHERE pa.account_id = accounts.id
+)`
+
 func (s *Store) CreateAccount(ctx context.Context, a domain.Account) (domain.Account, error) {
-	if a.SpaceID <= 0 {
-		return domain.Account{}, domain.Invalid("space_id", "space is required")
+	if a.UserID <= 0 {
+		return domain.Account{}, domain.Invalid("user_id", "user is required")
 	}
-	if _, err := s.GetSpaceByID(ctx, a.SpaceID); err != nil {
-		return domain.Account{}, domain.Invalid("space_id", "space does not exist")
+	if _, err := s.GetUser(ctx, a.UserID); err != nil {
+		return domain.Account{}, domain.Invalid("user_id", "user does not exist")
 	}
 	if err := domain.ValidateAccount(&a); err != nil {
 		return domain.Account{}, err
 	}
 	a.CreatedAt = parseNow()
 	res, err := s.DB.ExecContext(ctx,
-		`INSERT INTO accounts (space_id, name, type, currency, format, created_at)
+		`INSERT INTO accounts (user_id, name, type, currency, format, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?)`,
-		a.SpaceID, a.Name, string(a.Type), a.Currency, a.Format, a.CreatedAt.UTC().Format(timeLayout))
+		a.UserID, a.Name, string(a.Type), a.Currency, a.Format, a.CreatedAt.UTC().Format(timeLayout))
 	if err != nil {
 		return domain.Account{}, mapErr(err)
 	}
@@ -28,24 +33,25 @@ func (s *Store) CreateAccount(ctx context.Context, a domain.Account) (domain.Acc
 	if err != nil {
 		return domain.Account{}, err
 	}
+	a.PlaidLinked = false
 	return a, nil
 }
 
 func (s *Store) GetAccount(ctx context.Context, id int64) (domain.Account, error) {
 	return scanAccount(s.DB.QueryRowContext(ctx,
-		`SELECT id, space_id, name, type, currency, format, created_at
+		`SELECT id, user_id, name, type, currency, format, `+accountPlaidLinked+` AS plaid_linked, created_at
 		 FROM accounts WHERE id = ?`, id))
 }
 
-// GetAccountByName returns one account by name in one space.
-// A zero spaceID searches every space and fails on a duplicate name.
-func (s *Store) GetAccountByName(ctx context.Context, spaceID int64, name string) (domain.Account, error) {
-	query := `SELECT id, space_id, name, type, currency, format, created_at
+// GetAccountByName returns one account by name for one user.
+// A zero userID searches every user and fails on a duplicate name.
+func (s *Store) GetAccountByName(ctx context.Context, userID int64, name string) (domain.Account, error) {
+	query := `SELECT id, user_id, name, type, currency, format, ` + accountPlaidLinked + ` AS plaid_linked, created_at
 		FROM accounts WHERE name = ?`
 	args := []any{name}
-	if spaceID > 0 {
-		query += ` AND space_id = ?`
-		args = append(args, spaceID)
+	if userID > 0 {
+		query += ` AND user_id = ?`
+		args = append(args, userID)
 	}
 	rows, err := s.DB.QueryContext(ctx, query+` ORDER BY id`, args...)
 	if err != nil {
@@ -68,18 +74,18 @@ func (s *Store) GetAccountByName(ctx context.Context, spaceID int64, name string
 	}
 	if len(out) > 1 {
 		return domain.Account{}, domain.Invalid("account",
-			"the account name exists in more than one space; set the space")
+			"the account name exists for more than one user; set the user")
 	}
 	return out[0], nil
 }
 
-// ListAccounts returns the accounts of one space. A zero spaceID returns all.
-func (s *Store) ListAccounts(ctx context.Context, spaceID int64) ([]domain.Account, error) {
-	query := `SELECT id, space_id, name, type, currency, format, created_at FROM accounts`
+// ListAccounts returns the accounts of one user. A zero userID returns all.
+func (s *Store) ListAccounts(ctx context.Context, userID int64) ([]domain.Account, error) {
+	query := `SELECT id, user_id, name, type, currency, format, ` + accountPlaidLinked + ` AS plaid_linked, created_at FROM accounts`
 	args := []any{}
-	if spaceID > 0 {
-		query += ` WHERE space_id = ?`
-		args = append(args, spaceID)
+	if userID > 0 {
+		query += ` WHERE user_id = ?`
+		args = append(args, userID)
 	}
 	rows, err := s.DB.QueryContext(ctx, query+` ORDER BY name`, args...)
 	if err != nil {
@@ -103,15 +109,17 @@ type rowScanner interface {
 
 func scanAccount(row rowScanner) (domain.Account, error) {
 	var (
-		a       domain.Account
-		typ     string
-		created string
+		a           domain.Account
+		typ         string
+		plaidLinked int
+		created     string
 	)
-	err := row.Scan(&a.ID, &a.SpaceID, &a.Name, &typ, &a.Currency, &a.Format, &created)
+	err := row.Scan(&a.ID, &a.UserID, &a.Name, &typ, &a.Currency, &a.Format, &plaidLinked, &created)
 	if err != nil {
 		return domain.Account{}, mapErr(err)
 	}
 	a.Type = domain.AccountType(typ)
+	a.PlaidLinked = plaidLinked != 0
 	a.CreatedAt, err = parseTime(created)
 	if err != nil {
 		return domain.Account{}, err

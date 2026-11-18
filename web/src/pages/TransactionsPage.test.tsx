@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { TransactionsPage } from "./TransactionsPage";
+import { SessionProvider } from "../hooks/useSession";
 
 function json(body: unknown): Promise<Response> {
   return Promise.resolve(
@@ -14,14 +21,18 @@ function json(body: unknown): Promise<Response> {
 
 const account = {
   id: 1,
+  user_id: 1,
   name: "Amex",
   type: "credit_card",
   currency: "CAD",
+  format: "amex_ca",
+  plaid_linked: false,
   created_at: "2026-11-12T20:00:00Z",
 };
 
 const label = {
   id: 1,
+  user_id: 1,
   name: "Food",
   created_at: "2026-11-12T20:00:00Z",
   transaction_count: 1,
@@ -42,6 +53,14 @@ const transaction = {
   label_name: "Food",
   excluded: false,
   deleted_at: null,
+  source: "csv",
+  pending: false,
+  needs_review: false,
+  review_reason: "",
+  original_amount_minor: null,
+  original_currency: "",
+  fx_rate: "",
+  deleted_by: "",
   source_import_id: 1,
   source_file_name: "activity.csv",
   created_at: "2026-11-12T20:00:00Z",
@@ -80,9 +99,12 @@ describe("TransactionsPage", () => {
     );
 
     render(
-      <MemoryRouter initialEntries={["/s/1/transactions"]}>
+      <MemoryRouter initialEntries={["/u/1/transactions"]}>
         <Routes>
-          <Route path="/s/:spaceId/transactions" element={<TransactionsPage />} />
+          <Route
+            path="/u/:userId/transactions"
+            element={<TransactionsPage />}
+          />
         </Routes>
       </MemoryRouter>,
     );
@@ -92,5 +114,140 @@ describe("TransactionsPage", () => {
     expect(screen.getByText("-12.34")).toBeInTheDocument();
     expect(screen.getByText("Showing 1 of 1 transactions")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Select" })).toBeInTheDocument();
+  });
+
+  it("shows a pending chip and a review row", async () => {
+    const pendingReview = {
+      ...transaction,
+      id: 8,
+      payee: "FOREIGN PURCHASE",
+      source: "plaid",
+      pending: true,
+      needs_review: true,
+      review_reason: "Set the CAD amount.",
+      original_amount_minor: -1000,
+      original_currency: "USD",
+    };
+
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/accounts")) {
+        return json({ accounts: [account] });
+      }
+      if (url.includes("/api/v1/labels")) {
+        return json({ labels: [label] });
+      }
+      if (url.endsWith("/api/v1/plaid/transactions/8/resolve")) {
+        return json({
+          ...pendingReview,
+          needs_review: false,
+          amount_minor: -1360,
+        });
+      }
+      if (url.includes("/api/v1/transactions")) {
+        return json({
+          transactions: [pendingReview],
+          total_count: 1,
+          included_count: 0,
+          total_minor: 0,
+          limit: 20,
+          offset: 0,
+        });
+      }
+      return json({ error: { code: "not_found", message: "not found" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={["/u/1/transactions"]}>
+        <Routes>
+          <Route
+            path="/u/:userId/transactions"
+            element={<TransactionsPage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByText("Pending", { selector: ".chip" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Bank sync")).toBeInTheDocument();
+    expect(screen.getByText("Set the CAD amount.")).toBeInTheDocument();
+    expect(screen.getByText(/Original: -10.00 USD/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("CAD amount for FOREIGN PURCHASE"), {
+      target: { value: "-13.60" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/v1/plaid/transactions/8/resolve",
+        expect.objectContaining({ method: "POST" }),
+      );
+    });
+  });
+
+  it("shows another user in view-only mode", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/v1/accounts")) {
+          return json({ accounts: [account] });
+        }
+        if (url.includes("/api/v1/labels")) {
+          return json({ labels: [label] });
+        }
+        if (url.includes("/api/v1/transactions")) {
+          return json({
+            transactions: [transaction],
+            total_count: 1,
+            included_count: 1,
+            total_minor: -1234,
+            limit: 20,
+            offset: 0,
+          });
+        }
+        return json({ error: { code: "not_found", message: "not found" } });
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={["/u/2/transactions"]}>
+        <SessionProvider
+          session={{
+            user: { id: 1, name: "Alex", email: "alex@example.com" },
+            users: [
+              { id: 1, name: "Alex", email: "alex@example.com" },
+              { id: 2, name: "Sam", email: "sam@example.com" },
+            ],
+            plaid_enabled: true,
+          }}
+        >
+          <Routes>
+            <Route
+              path="/u/:userId/transactions"
+              element={<TransactionsPage />}
+            />
+          </Routes>
+        </SessionProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("View only.")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "New transaction" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Select" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Edit" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Delete" }),
+    ).not.toBeInTheDocument();
   });
 });

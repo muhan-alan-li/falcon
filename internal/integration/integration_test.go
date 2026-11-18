@@ -38,12 +38,6 @@ INSERT INTO user_emails (email, user_id, created_at) VALUES
     ('alex.work@example.com', 1, '2026-01-01T00:00:00Z'),
     ('alex.other@example.com', 1, '2026-01-01T00:00:00Z'),
     ('sam@example.com', 2, '2026-01-01T00:00:00Z');
-INSERT INTO spaces (id, kind, name, created_at) VALUES
-    (1, 'personal', 'Alex', '2026-01-01T00:00:00Z'),
-    (2, 'personal', 'Sam', '2026-01-01T00:00:00Z'),
-    (3, 'shared', 'Shared', '2026-01-01T00:00:00Z');
-INSERT INTO space_members (space_id, user_id) VALUES
-    (1, 1), (3, 1), (2, 2), (3, 2);
 `
 
 const testEmail = "alex.work@example.com"
@@ -77,12 +71,8 @@ func (f fixture) seedAccount(t *testing.T) domain.Account {
 	if err != nil {
 		t.Fatal(err)
 	}
-	space, err := f.store.PersonalSpace(context.Background(), user.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
 	a, err := f.store.CreateAccount(context.Background(), domain.Account{
-		SpaceID:  space.ID,
+		UserID:   user.ID,
 		Name:     "Amex",
 		Type:     domain.AccountCreditCard,
 		Currency: "CAD",
@@ -354,12 +344,8 @@ func TestUploadImportThroughAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	space, err := f.store.PersonalSpace(context.Background(), user.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
 	acct, err := f.store.CreateAccount(context.Background(), domain.Account{
-		SpaceID:  space.ID,
+		UserID:   user.ID,
 		Name:     "Chequing",
 		Type:     domain.AccountChequing,
 		Currency: "CAD",
@@ -409,12 +395,8 @@ func TestUploadImportErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	space, err := f.store.PersonalSpace(context.Background(), user.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
 	acct, err := f.store.CreateAccount(context.Background(), domain.Account{
-		SpaceID:  space.ID,
+		UserID:   user.ID,
 		Name:     "Chequing",
 		Type:     domain.AccountChequing,
 		Currency: "CAD",

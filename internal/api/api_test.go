@@ -3,7 +3,12 @@ package api_test
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/csv"
+	"encoding/hex"
 	"encoding/json"
 	"mime/multipart"
 	"net/http"
@@ -12,10 +17,14 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/muhan-alan-li/falcon/internal/api"
+	"github.com/muhan-alan-li/falcon/internal/config"
 	"github.com/muhan-alan-li/falcon/internal/db"
 	"github.com/muhan-alan-li/falcon/internal/domain"
+	"github.com/muhan-alan-li/falcon/internal/plaid"
 )
 
 const testSeed = `
@@ -26,12 +35,6 @@ INSERT INTO user_emails (email, user_id, created_at) VALUES
     ('alex.work@example.com', 1, '2026-01-01T00:00:00Z'),
     ('alex.other@example.com', 1, '2026-01-01T00:00:00Z'),
     ('sam@example.com', 2, '2026-01-01T00:00:00Z');
-INSERT INTO spaces (id, kind, name, created_at) VALUES
-    (1, 'personal', 'Alex', '2026-01-01T00:00:00Z'),
-    (2, 'personal', 'Sam', '2026-01-01T00:00:00Z'),
-    (3, 'shared', 'Shared', '2026-01-01T00:00:00Z');
-INSERT INTO space_members (space_id, user_id) VALUES
-    (1, 1), (3, 1), (2, 2), (3, 2);
 `
 
 const testEmail = "alex.work@example.com"
@@ -52,18 +55,14 @@ func newHandler(t *testing.T) (*db.Store, http.Handler) {
 	return st, api.New(st, api.Options{DevUserEmail: testEmail})
 }
 
-// testSpaceID returns the personal space of the test user.
-func testSpaceID(t *testing.T, st *db.Store) int64 {
+// testUserID returns the test user.
+func testUserID(t *testing.T, st *db.Store) int64 {
 	t.Helper()
 	user, err := st.UserByEmail(context.Background(), testEmail)
 	if err != nil {
 		t.Fatal(err)
 	}
-	space, err := st.PersonalSpace(context.Background(), user.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return space.ID
+	return user.ID
 }
 
 func doJSON(t *testing.T, h http.Handler, method, path string, body any) *httptest.ResponseRecorder {
@@ -166,8 +165,8 @@ func mustAccount(t *testing.T, st *db.Store, name string) domain.Account {
 func mustAccountFormat(t *testing.T, st *db.Store, name, format string) domain.Account {
 	t.Helper()
 	a, err := st.CreateAccount(context.Background(), domain.Account{
-		SpaceID: testSpaceID(t, st),
-		Name:    name, Type: domain.AccountCreditCard, Currency: "CAD",
+		UserID: testUserID(t, st),
+		Name:   name, Type: domain.AccountCreditCard, Currency: "CAD",
 		Format: format,
 	})
 	if err != nil {
@@ -178,7 +177,7 @@ func mustAccountFormat(t *testing.T, st *db.Store, name, format string) domain.A
 
 func mustLabel(t *testing.T, st *db.Store, name string) domain.Label {
 	t.Helper()
-	l, err := st.CreateLabel(context.Background(), testSpaceID(t, st), name)
+	l, err := st.CreateLabel(context.Background(), testUserID(t, st), name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,6 +337,38 @@ func TestListFiltersAndTotals(t *testing.T) {
 	}
 }
 
+func TestPatchReviewedAndFilter(t *testing.T) {
+	st, h := newHandler(t)
+	acct := mustAccount(t, st, "Amex")
+	tx := mustTx(t, st, domain.Transaction{AccountID: acct.ID, PostedOn: "2026-10-28", AmountMinor: -1000, Payee: "Store"})
+
+	rec := doJSON(t, h, "GET", "/api/v1/transactions?reviewed=0", nil)
+	page := decode[domain.TransactionPage](t, rec)
+	if page.TotalCount != 1 || page.Transactions[0].Reviewed {
+		t.Fatalf("unreviewed rows: %+v", page)
+	}
+
+	rec = doJSON(t, h, "PATCH", "/api/v1/transactions/"+itoa(tx.ID), map[string]any{"reviewed": true})
+	if rec.Code != 200 {
+		t.Fatalf("want 200 got %d: %s", rec.Code, rec.Body.String())
+	}
+	got := decode[domain.Transaction](t, rec)
+	if !got.Reviewed {
+		t.Fatalf("reviewed not set: %+v", got)
+	}
+
+	rec = doJSON(t, h, "GET", "/api/v1/transactions?reviewed=0", nil)
+	page = decode[domain.TransactionPage](t, rec)
+	if page.TotalCount != 0 {
+		t.Fatalf("unreviewed rows after patch: %+v", page)
+	}
+	rec = doJSON(t, h, "GET", "/api/v1/transactions?reviewed=1", nil)
+	page = decode[domain.TransactionPage](t, rec)
+	if page.TotalCount != 1 || !page.Transactions[0].Reviewed {
+		t.Fatalf("reviewed rows after patch: %+v", page)
+	}
+}
+
 func TestPatchSetAndClearLabel(t *testing.T) {
 	st, h := newHandler(t)
 	acct := mustAccount(t, st, "Amex")
@@ -367,8 +398,8 @@ func TestPatchAccount(t *testing.T) {
 	st, h := newHandler(t)
 	cad := mustAccount(t, st, "Amex")
 	usd, err := st.CreateAccount(context.Background(), domain.Account{
-		SpaceID: cad.SpaceID,
-		Name:    "US Visa", Type: domain.AccountCreditCard, Currency: "USD",
+		UserID: cad.UserID,
+		Name:   "US Visa", Type: domain.AccountCreditCard, Currency: "USD",
 		Format: domain.FormatAmexCA,
 	})
 	if err != nil {
@@ -552,6 +583,19 @@ func TestDashboardDefaultsToLatestMonth(t *testing.T) {
 	if d.Month != "2026-10" || d.MoneyOut != 2000 {
 		t.Fatalf("unexpected dashboard: %+v", d)
 	}
+	rec = doJSON(t, h, "GET", "/api/v1/dashboard/months", nil)
+	if rec.Code != 200 {
+		t.Fatalf("want 200 got %d: %s", rec.Code, rec.Body.String())
+	}
+	var months struct {
+		Months []string `json:"months"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &months); err != nil {
+		t.Fatal(err)
+	}
+	if len(months.Months) != 2 || months.Months[0] != "2026-10" || months.Months[1] != "2026-08" {
+		t.Fatalf("unexpected months: %v", months.Months)
+	}
 }
 
 func TestDashboardInvalidMonthAndAccount(t *testing.T) {
@@ -573,7 +617,7 @@ func TestDashboardInvalidMonthAndAccount(t *testing.T) {
 func TestDashboardAccountFilter(t *testing.T) {
 	st, h := newHandler(t)
 	a1 := mustAccount(t, st, "Amex")
-	a2, err := st.CreateAccount(context.Background(), domain.Account{SpaceID: a1.SpaceID, Name: "Visa", Type: domain.AccountCreditCard, Currency: "CAD", Format: domain.FormatAmexCA})
+	a2, err := st.CreateAccount(context.Background(), domain.Account{UserID: a1.UserID, Name: "Visa", Type: domain.AccountCreditCard, Currency: "CAD", Format: domain.FormatAmexCA})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -791,7 +835,7 @@ func TestImportOversize(t *testing.T) {
 	}
 }
 
-func TestAuthMeReturnsUserAndSpaces(t *testing.T) {
+func TestAuthMeReturnsUserAndUsers(t *testing.T) {
 	_, h := newHandler(t)
 	rec := doJSON(t, h, "GET", "/api/v1/auth/me", nil)
 	if rec.Code != 200 {
@@ -804,36 +848,33 @@ func TestAuthMeReturnsUserAndSpaces(t *testing.T) {
 	if session.User.Name != "Alex" || session.User.Email != testEmail {
 		t.Fatalf("unexpected user: %+v", session.User)
 	}
-	if len(session.Spaces) != 2 {
-		t.Fatalf("want 2 spaces, got %+v", session.Spaces)
+	if len(session.Users) != 2 {
+		t.Fatalf("want 2 users, got %+v", session.Users)
 	}
-	if session.Spaces[0].Name != "Alex" || session.Spaces[0].Kind != domain.SpacePersonal {
-		t.Fatalf("unexpected first space: %+v", session.Spaces[0])
-	}
-	if session.Spaces[1].Name != "Shared" || session.Spaces[1].Kind != domain.SpaceShared {
-		t.Fatalf("unexpected second space: %+v", session.Spaces[1])
+	if session.Users[0].Name != "Alex" || session.Users[1].Name != "Sam" {
+		t.Fatalf("unexpected users: %+v", session.Users)
 	}
 }
 
-func TestForeignSpaceReturnsNotFound(t *testing.T) {
+func TestForeignUserReadAndWrite(t *testing.T) {
 	st, h := newHandler(t)
-	sam, err := st.FindSpaceByName(context.Background(), "Sam")
+	sam, err := st.FindUserByName(context.Background(), "Sam")
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := doJSON(t, h, "GET", "/api/v1/accounts?space_id="+itoa(sam.ID), nil)
-	if rec.Code != 404 {
-		t.Fatalf("read: want 404 got %d: %s", rec.Code, rec.Body.String())
+	rec := doJSON(t, h, "GET", "/api/v1/accounts?user_id="+itoa(sam.ID), nil)
+	if rec.Code != 200 {
+		t.Fatalf("read: want 200 got %d: %s", rec.Code, rec.Body.String())
 	}
 	rec = doJSON(t, h, "POST", "/api/v1/accounts", map[string]any{
-		"space_id": sam.ID, "name": "Amex", "type": "credit_card",
+		"user_id": sam.ID, "name": "Amex", "type": "credit_card",
 		"currency": "CAD", "format": "amex_ca",
 	})
-	if rec.Code != 404 {
-		t.Fatalf("create: want 404 got %d: %s", rec.Code, rec.Body.String())
+	if rec.Code != 403 {
+		t.Fatalf("create: want 403 got %d: %s", rec.Code, rec.Body.String())
 	}
 	samAccount, err := st.CreateAccount(context.Background(), domain.Account{
-		SpaceID: sam.ID, Name: "Sam Amex", Type: domain.AccountCreditCard,
+		UserID: sam.ID, Name: "Sam Amex", Type: domain.AccountCreditCard,
 		Currency: "CAD", Format: domain.FormatAmexCA,
 	})
 	if err != nil {
@@ -843,76 +884,312 @@ func TestForeignSpaceReturnsNotFound(t *testing.T) {
 	if rec.Code != 404 {
 		t.Fatalf("dashboard: want 404 got %d: %s", rec.Code, rec.Body.String())
 	}
+	rec = doJSON(t, h, "GET", "/api/v1/dashboard?user_id="+itoa(sam.ID)+"&month=2026-10&account_id="+itoa(samAccount.ID), nil)
+	if rec.Code != 200 {
+		t.Fatalf("dashboard for Sam: want 200 got %d: %s", rec.Code, rec.Body.String())
+	}
 }
 
-func TestCrossSpaceLabelIsRejected(t *testing.T) {
+func TestCrossUserLabelIsRejected(t *testing.T) {
 	st, h := newHandler(t)
 	rec := doJSON(t, h, "POST", "/api/v1/labels", map[string]any{"name": "Food"})
 	if rec.Code != 201 {
 		t.Fatalf("want 201 got %d: %s", rec.Code, rec.Body.String())
 	}
-	personalLabel := decode[domain.Label](t, rec)
+	label := decode[domain.Label](t, rec)
 
-	shared, err := st.FindSpaceByName(context.Background(), "Shared")
+	sam, err := st.FindUserByName(context.Background(), "Sam")
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec = doJSON(t, h, "POST", "/api/v1/accounts", map[string]any{
-		"space_id": shared.ID, "name": "House Amex", "type": "credit_card",
-		"currency": "CAD", "format": "amex_ca",
+	account, err := st.CreateAccount(context.Background(), domain.Account{
+		UserID: sam.ID, Name: "House Amex", Type: domain.AccountCreditCard,
+		Currency: "CAD", Format: domain.FormatAmexCA,
 	})
-	if rec.Code != 201 {
-		t.Fatalf("want 201 got %d: %s", rec.Code, rec.Body.String())
+	if err != nil {
+		t.Fatal(err)
 	}
-	account := decode[domain.Account](t, rec)
-
-	body := map[string]any{
-		"account_id": account.ID, "posted_on": "2026-10-28",
-		"amount_minor": -1000, "payee": "Store", "label_id": personalLabel.ID,
-	}
-	rec = doJSON(t, h, "POST", "/api/v1/transactions", body)
-	if rec.Code != 400 {
-		t.Fatalf("want 400 got %d: %s", rec.Code, rec.Body.String())
+	_, err = st.CreateTransaction(context.Background(), domain.Transaction{
+		AccountID: account.ID, PostedOn: "2026-10-28", AmountMinor: -1000,
+		Payee: "Store", LabelID: &label.ID,
+	})
+	if err == nil {
+		t.Fatal("a label of another user must fail")
 	}
 }
 
-func TestSharedSpaceHoldsItsOwnData(t *testing.T) {
+func TestUsersKeepDataApart(t *testing.T) {
 	st, h := newHandler(t)
-	shared, err := st.FindSpaceByName(context.Background(), "Shared")
+	sam, err := st.FindUserByName(context.Background(), "Sam")
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := doJSON(t, h, "POST", "/api/v1/accounts", map[string]any{
-		"space_id": shared.ID, "name": "House Amex", "type": "credit_card",
-		"currency": "CAD", "format": "amex_ca",
+	account, err := st.CreateAccount(context.Background(), domain.Account{
+		UserID: sam.ID, Name: "House Amex", Type: domain.AccountCreditCard,
+		Currency: "CAD", Format: domain.FormatAmexCA,
 	})
-	if rec.Code != 201 {
-		t.Fatalf("want 201 got %d: %s", rec.Code, rec.Body.String())
+	if err != nil {
+		t.Fatal(err)
 	}
-	acct := decode[domain.Account](t, rec)
-	if acct.SpaceID != shared.ID {
-		t.Fatalf("unexpected space: %+v", acct)
-	}
-	rec = doJSON(t, h, "POST", "/api/v1/transactions", map[string]any{
-		"account_id": acct.ID, "posted_on": "2026-10-28", "amount_minor": -1000,
-		"payee": "Store",
+	tx, err := st.CreateTransaction(context.Background(), domain.Transaction{
+		AccountID: account.ID, PostedOn: "2026-10-28", AmountMinor: -1000,
+		Payee: "Store",
 	})
-	if rec.Code != 201 {
-		t.Fatalf("want 201 got %d: %s", rec.Code, rec.Body.String())
+	if err != nil {
+		t.Fatal(err)
 	}
 
+	rec := doJSON(t, h, "GET", "/api/v1/accounts?user_id="+itoa(sam.ID), nil)
+	if got := decode[struct {
+		Accounts []domain.Account `json:"accounts"`
+	}](t, rec); len(got.Accounts) != 1 {
+		t.Fatalf("Sam accounts: want 1, got %+v", got.Accounts)
+	}
 	rec = doJSON(t, h, "GET", "/api/v1/accounts", nil)
 	if got := decode[struct {
 		Accounts []domain.Account `json:"accounts"`
 	}](t, rec); len(got.Accounts) != 0 {
-		t.Fatalf("personal space must stay empty: %+v", got.Accounts)
+		t.Fatalf("Alex accounts must stay empty: %+v", got.Accounts)
+	}
+	rec = doJSON(t, h, "GET", "/api/v1/transactions?user_id="+itoa(sam.ID), nil)
+	if got := decode[domain.TransactionPage](t, rec); got.TotalCount != 1 {
+		t.Fatalf("Sam transactions: want 1, got %+v", got)
 	}
 	rec = doJSON(t, h, "GET", "/api/v1/transactions", nil)
 	if got := decode[domain.TransactionPage](t, rec); got.TotalCount != 0 {
-		t.Fatalf("personal transactions must stay empty: %+v", got)
+		t.Fatalf("Alex transactions must stay empty: %+v", got)
 	}
-	rec = doJSON(t, h, "GET", "/api/v1/transactions?space_id="+itoa(shared.ID), nil)
-	if got := decode[domain.TransactionPage](t, rec); got.TotalCount != 1 {
-		t.Fatalf("shared transactions: want 1, got %+v", got)
+	rec = doJSON(t, h, "PATCH", "/api/v1/transactions/"+itoa(tx.ID), map[string]any{"payee": "Changed"})
+	if rec.Code != 403 {
+		t.Fatalf("patch: want 403 got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+type fakePlaidClient struct {
+	createLinkToken  func(ctx context.Context, req plaid.LinkTokenRequest) (plaid.LinkTokenResponse, error)
+	exchangeToken    func(ctx context.Context, publicToken string) (plaid.ExchangeResponse, error)
+	getItem          func(ctx context.Context, accessToken string) (plaid.ItemResponse, error)
+	getInstitution   func(ctx context.Context, institutionID string) (plaid.Institution, error)
+	getAccounts      func(ctx context.Context, accessToken string) ([]plaid.BankAccount, error)
+	syncTransactions func(ctx context.Context, accessToken, cursor string, count int, includeOriginalDescription bool) (plaid.SyncResponse, error)
+	removeItem       func(ctx context.Context, accessToken string) error
+	createUpdateLink func(ctx context.Context, accessToken string) (plaid.LinkTokenResponse, error)
+	getWebhookKey    func(ctx context.Context, keyID string) (ecdsa.PublicKey, error)
+}
+
+func (f *fakePlaidClient) CreateLinkToken(ctx context.Context, req plaid.LinkTokenRequest) (plaid.LinkTokenResponse, error) {
+	if f.createLinkToken != nil {
+		return f.createLinkToken(ctx, req)
+	}
+	return plaid.LinkTokenResponse{LinkToken: "link", Expiration: time.Now().Add(time.Hour)}, nil
+}
+func (f *fakePlaidClient) ExchangePublicToken(ctx context.Context, publicToken string) (plaid.ExchangeResponse, error) {
+	if f.exchangeToken != nil {
+		return f.exchangeToken(ctx, publicToken)
+	}
+	return plaid.ExchangeResponse{AccessToken: "access-token", ItemID: "item-1"}, nil
+}
+func (f *fakePlaidClient) GetItem(ctx context.Context, accessToken string) (plaid.ItemResponse, error) {
+	if f.getItem != nil {
+		return f.getItem(ctx, accessToken)
+	}
+	return plaid.ItemResponse{Item: plaid.Item{ItemID: "item-1", InstitutionID: ""}}, nil
+}
+func (f *fakePlaidClient) GetInstitution(ctx context.Context, institutionID string) (plaid.Institution, error) {
+	if f.getInstitution != nil {
+		return f.getInstitution(ctx, institutionID)
+	}
+	return plaid.Institution{InstitutionID: institutionID, Name: "Test Bank"}, nil
+}
+func (f *fakePlaidClient) GetAccounts(ctx context.Context, accessToken string) ([]plaid.BankAccount, error) {
+	if f.getAccounts != nil {
+		return f.getAccounts(ctx, accessToken)
+	}
+	return []plaid.BankAccount{{AccountID: "pa1", Name: "Checking", Type: "depository", Subtype: "checking", Balances: plaid.AccountBalances{ISOCurrencyCode: "CAD"}}}, nil
+}
+func (f *fakePlaidClient) SyncTransactions(ctx context.Context, accessToken, cursor string, count int, includeOriginalDescription bool) (plaid.SyncResponse, error) {
+	if f.syncTransactions != nil {
+		return f.syncTransactions(ctx, accessToken, cursor, count, includeOriginalDescription)
+	}
+	return plaid.SyncResponse{}, nil
+}
+func (f *fakePlaidClient) RemoveItem(ctx context.Context, accessToken string) error {
+	if f.removeItem != nil {
+		return f.removeItem(ctx, accessToken)
+	}
+	return nil
+}
+func (f *fakePlaidClient) CreateUpdateLinkToken(ctx context.Context, accessToken string) (plaid.LinkTokenResponse, error) {
+	if f.createUpdateLink != nil {
+		return f.createUpdateLink(ctx, accessToken)
+	}
+	return plaid.LinkTokenResponse{LinkToken: "update-link", Expiration: time.Now().Add(time.Hour)}, nil
+}
+func (f *fakePlaidClient) GetWebhookVerificationKey(ctx context.Context, keyID string) (ecdsa.PublicKey, error) {
+	if f.getWebhookKey != nil {
+		return f.getWebhookKey(ctx, keyID)
+	}
+	return ecdsa.PublicKey{}, nil
+}
+
+func newPlaidServiceForTest(t *testing.T, st *db.Store, fc plaid.Client) *plaid.Service {
+	t.Helper()
+	cfg := config.Config{
+		PlaidEnabled:  true,
+		PlaidEnv:      "sandbox",
+		PlaidClientID: "id",
+		PlaidSecret:   "secret",
+		PlaidTokenKey: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+	}
+	svc := &plaid.Service{
+		Store:   st,
+		Client:  fc,
+		Config:  cfg,
+		Webhook: plaid.NewWebhookVerifier(fc),
+	}
+	return svc
+}
+
+func newHandlerWithPlaid(t *testing.T) (*db.Store, http.Handler, *plaid.Service) {
+	t.Helper()
+	st, err := db.Open(filepath.Join(t.TempDir(), "budget.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	if err := st.Migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ApplyScript(context.Background(), testSeed); err != nil {
+		t.Fatal(err)
+	}
+	fc := &fakePlaidClient{}
+	svc := newPlaidServiceForTest(t, st, fc)
+	h := api.New(st, api.Options{DevUserEmail: testEmail, Plaid: svc})
+	return st, h, svc
+}
+
+func TestPlaidDisabledReturns503(t *testing.T) {
+	_, h := newHandler(t)
+	// link-token
+	rec := doJSON(t, h, "POST", "/api/v1/plaid/link-token", map[string]any{"user_id": 1})
+	if rec.Code != 503 {
+		t.Fatalf("link-token want 503 got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if errorCode(t, rec) != "plaid_disabled" {
+		t.Fatalf("want plaid_disabled got %s", errorCode(t, rec))
+	}
+	// webhook
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/v1/plaid/webhook", strings.NewReader("{}"))
+	req.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(rec, req)
+	if rec.Code != 503 {
+		t.Fatalf("webhook want 503 got %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPlaidLinkTokenItemLimit(t *testing.T) {
+	st, h, _ := newHandlerWithPlaid(t)
+	for _, id := range []string{"api-item-1", "api-item-2"} {
+		if _, err := st.CreatePlaidItem(context.Background(), domain.PlaidItem{
+			UserID: 1, PlaidItemID: id, Status: domain.PlaidItemActive,
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec := doJSON(t, h, "POST", "/api/v1/plaid/link-token", map[string]any{"user_id": 1})
+	if rec.Code != 409 {
+		t.Fatalf("want 409 got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if errorCode(t, rec) != "plaid_item_limit" {
+		t.Fatalf("want plaid_item_limit got %s", errorCode(t, rec))
+	}
+}
+
+func TestPlaidWebhookNoSignature(t *testing.T) {
+	_, h, _ := newHandlerWithPlaid(t)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/v1/plaid/webhook", strings.NewReader("{}"))
+	req.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(rec, req)
+	if rec.Code != 401 {
+		t.Fatalf("want 401 got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if errorCode(t, rec) != "plaid_webhook_invalid" {
+		t.Fatalf("want plaid_webhook_invalid got %s", errorCode(t, rec))
+	}
+}
+
+func TestPlaidWebhookMethodNotAllowed(t *testing.T) {
+	_, h, _ := newHandlerWithPlaid(t)
+	rec := doJSON(t, h, "GET", "/api/v1/plaid/webhook", nil)
+	if rec.Code != 405 {
+		t.Fatalf("want 405 got %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAuthMeReportsPlaidEnabled(t *testing.T) {
+	_, h, _ := newHandlerWithPlaid(t)
+	rec := doJSON(t, h, "GET", "/api/v1/auth/me", nil)
+	if rec.Code != 200 {
+		t.Fatalf("want 200 got %d: %s", rec.Code, rec.Body.String())
+	}
+	session := decode[domain.Session](t, rec)
+	if !session.PlaidEnabled {
+		t.Fatal("plaid_enabled want true")
+	}
+}
+
+func TestPlaidWebhookAcceptsSignedEventAndDeduplicates(t *testing.T) {
+	st, h, svc := newHandlerWithPlaid(t)
+	ctx := context.Background()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fc := svc.Client.(*fakePlaidClient)
+	fc.getWebhookKey = func(context.Context, string) (ecdsa.PublicKey, error) {
+		return key.PublicKey, nil
+	}
+	svc.Webhook = plaid.NewWebhookVerifier(fc)
+	item, err := st.CreatePlaidItem(ctx, domain.PlaidItem{
+		UserID: testUserID(t, st), PlaidItemID: "item-hook",
+		Status: domain.PlaidItemActive,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"webhook_type":"TRANSACTIONS","webhook_code":"SYNC_UPDATES_AVAILABLE","item_id":"item-hook","initial_update_complete":true}`)
+	sum := sha256.Sum256(body)
+	claims := jwt.MapClaims{
+		"iat":                 time.Now().Unix(),
+		"request_body_sha256": hex.EncodeToString(sum[:]),
+	}
+	token := jwt.NewWithClaims(jwt.SigningMethodES256, claims)
+	token.Header["kid"] = "kid-1"
+	signed, err := token.SignedString(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest("POST", "/api/v1/plaid/webhook", bytes.NewReader(body))
+		req.Header.Set("Plaid-Verification", signed)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("webhook want 200 got %d: %s", rec.Code, rec.Body.String())
+		}
+	}
+	var jobs int
+	if err := st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM plaid_sync_jobs WHERE item_id = ?`, item.ID).Scan(&jobs); err != nil {
+		t.Fatal(err)
+	}
+	if jobs != 1 {
+		t.Fatalf("duplicate webhook must create one job, got %d", jobs)
+	}
+	got, err := st.GetPlaidItem(ctx, item.ID)
+	if err != nil || !got.InitialUpdateComplete {
+		t.Fatalf("initial flag not stored: %+v %v", got, err)
 	}
 }

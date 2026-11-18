@@ -14,10 +14,12 @@ function json(body: unknown, status = 200): Promise<Response> {
 
 const account = {
   id: 1,
+  user_id: 1,
   name: "Amex",
   type: "credit_card",
   currency: "CAD",
   format: "amex_ca",
+  plaid_linked: false,
   created_at: "2026-11-12T20:00:00Z",
 };
 
@@ -59,10 +61,10 @@ function LocationProbe() {
 
 function renderImports() {
   return render(
-    <MemoryRouter initialEntries={["/s/1/imports"]}>
+    <MemoryRouter initialEntries={["/u/1/imports"]}>
       <Routes>
-        <Route path="/s/:spaceId/imports" element={<ImportsPage />} />
-        <Route path="/s/:spaceId/transactions" element={<LocationProbe />} />
+        <Route path="/u/:userId/imports" element={<ImportsPage />} />
+        <Route path="/u/:userId/transactions" element={<LocationProbe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -116,7 +118,9 @@ describe("ImportsPage", () => {
   });
 
   it("shows a validation message and sends no upload request when the form is empty", async () => {
-    const fetchMock = mockApi(() => json({ import: importRecord, row_count: 40 }, 201));
+    const fetchMock = mockApi(() =>
+      json({ import: importRecord, row_count: 40 }, 201),
+    );
     renderImports();
 
     await screen.findByLabelText("Account");
@@ -141,7 +145,7 @@ describe("ImportsPage", () => {
 
     expect(
       await screen.findByText(
-        "/s/1/transactions?account_id=1&from=2026-10-01&to=2026-10-31",
+        "/u/1/transactions?account_id=1&from=2026-10-01&to=2026-10-31",
       ),
     ).toBeInTheDocument();
 
@@ -165,12 +169,7 @@ describe("ImportsPage", () => {
   it("shows the duplicate hash error and keeps the form values", async () => {
     const message =
       "activity.csv was imported for Amex on 2026-10-01 (abc123456789).";
-    mockApi(() =>
-      json(
-        { error: { code: "duplicate_hash", message } },
-        409,
-      ),
-    );
+    mockApi(() => json({ error: { code: "duplicate_hash", message } }, 409));
     renderImports();
 
     await screen.findByLabelText("Account");
@@ -184,5 +183,39 @@ describe("ImportsPage", () => {
     expect(screen.getByLabelText("Account")).toHaveValue("1");
     expect(screen.getByLabelText("Start date")).toHaveValue("2026-10-01");
     expect(screen.getByLabelText("End date")).toHaveValue("2026-10-31");
+  });
+
+  it("shows the CSV fallback note and hides a Plaid account", async () => {
+    const plaidAccount = {
+      ...account,
+      id: 2,
+      name: "RBC Chequing",
+      plaid_linked: true,
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/v1/imports") && init?.method === "POST") {
+        return json({ import: importRecord, row_count: 40 }, 201);
+      }
+      if (url.includes("/api/v1/imports")) {
+        return json({ imports: [importRecord] });
+      }
+      if (url.includes("/api/v1/accounts")) {
+        return json({ accounts: [account, plaidAccount] });
+      }
+      return json({ error: { code: "not_found", message: "not found" } }, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderImports();
+
+    expect(
+      await screen.findByText(
+        "Use CSV import for an account that Plaid does not support.",
+      ),
+    ).toBeInTheDocument();
+    await screen.findByLabelText("Account");
+    expect(screen.getByRole("option", { name: "Amex" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "RBC Chequing" })).toBeNull();
   });
 });

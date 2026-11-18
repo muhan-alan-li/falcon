@@ -28,7 +28,7 @@ HOSTED_ADDR ?= 127.0.0.1:$(TAILNET_PORT)
 
 # Account, import, export, and backup settings.
 ACCOUNT ?= Amex
-SPACE ?= Alex
+OWNER ?= Alex
 TYPE ?= credit_card
 CURRENCY ?= CAD
 FORMAT ?= amex_ca
@@ -64,7 +64,7 @@ help:
 	@echo "  make seed       Apply the local seed file SEED_FILE"
 	@echo ""
 	@echo "Data commands:"
-	@echo "  make account    Create an account in SPACE"
+	@echo "  make account    Create an account in OWNER"
 	@echo "  make import     Import one CSV file"
 	@echo "  make import-list  List imports"
 	@echo "  make export     Export transactions to CSV"
@@ -262,7 +262,7 @@ tailnet: deploy
 
 account: build
 	./$(BIN) --data-dir $(DATA_DIR) account add \
-		--space "$(SPACE)" --name "$(ACCOUNT)" --type "$(TYPE)" \
+		--user "$(OWNER)" --name "$(ACCOUNT)" --type "$(TYPE)" \
 		--currency "$(CURRENCY)" --format "$(FORMAT)"
 
 import: build
@@ -271,7 +271,7 @@ import: build
 		exit 1; \
 	fi
 	./$(BIN) --data-dir $(DATA_DIR) import \
-		--space "$(SPACE)" --file "$(FILE)" --account "$(ACCOUNT)" \
+		--user "$(OWNER)" --file "$(FILE)" --account "$(ACCOUNT)" \
 		$(if $(strip $(PERIOD_START)),--period-start "$(PERIOD_START)") \
 		$(if $(strip $(PERIOD_END)),--period-end "$(PERIOD_END)")
 

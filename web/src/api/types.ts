@@ -1,14 +1,16 @@
 export type AccountType = "chequing" | "savings" | "credit_card";
 
-export type SortOption = "date_desc" | "date_asc" | "amount_desc" | "amount_asc";
+export type SortOption =
+  "date_desc" | "date_asc" | "amount_desc" | "amount_asc";
 
 export interface Account {
   id: number;
-  space_id: number;
+  user_id: number;
   name: string;
   type: AccountType;
   currency: string;
   format: string;
+  plaid_linked: boolean;
   created_at: string;
 }
 
@@ -19,33 +21,29 @@ export interface Format {
 
 export interface Label {
   id: number;
-  space_id: number;
+  user_id: number;
   name: string;
   created_at: string;
-}
-
-export type SpaceKind = "personal" | "shared";
-
-export interface Space {
-  id: number;
-  kind: SpaceKind;
-  name: string;
 }
 
 export interface User {
   id: number;
   name: string;
-  email: string;
+  email?: string;
 }
 
 export interface Session {
   user: User;
-  spaces: Space[];
+  users: User[];
+  plaid_enabled: boolean;
 }
 
 export interface LabelWithCount extends Label {
   transaction_count: number;
 }
+
+export type TransactionSource = "manual" | "csv" | "plaid";
+export type DeletedBy = "" | "user" | "bank";
 
 export interface Transaction {
   id: number;
@@ -62,6 +60,15 @@ export interface Transaction {
   label_name: string | null;
   excluded: boolean;
   deleted_at: string | null;
+  source: TransactionSource;
+  pending: boolean;
+  reviewed: boolean;
+  needs_review: boolean;
+  review_reason: string;
+  original_amount_minor: number | null;
+  original_currency: string;
+  fx_rate: string;
+  deleted_by: DeletedBy;
   source_import_id: number | null;
   source_file_name: string | null;
   created_at: string;
@@ -77,8 +84,10 @@ export interface TransactionPage {
   offset: number;
 }
 
+export type PendingFilter = "all" | "posted" | "pending";
+
 export interface TransactionQuery {
-  space_id?: number;
+  user_id?: number;
   account_id?: number;
   label_id?: number;
   unlabeled?: boolean;
@@ -86,6 +95,9 @@ export interface TransactionQuery {
   to?: string;
   q?: string;
   excluded?: boolean;
+  pending?: PendingFilter;
+  needs_review?: boolean;
+  reviewed?: boolean;
   limit?: number;
   offset?: number;
   sort?: SortOption;
@@ -112,6 +124,7 @@ export interface TransactionPatch {
   memo?: string;
   label_id?: number | null;
   excluded?: boolean;
+  reviewed?: boolean;
 }
 
 export interface CategorySpend {
@@ -152,6 +165,8 @@ export interface Dashboard {
   budget_pct: number;
   over_budget_count: number;
   over_budget_minor: number;
+  needs_review_count: number;
+  includes_pending: boolean;
 }
 
 export interface Budget {
@@ -180,4 +195,71 @@ export interface ApiErrorPayload {
     code: string;
     message: string;
   };
+}
+
+export type PlaidItemStatus = "active" | "login_required" | "error" | "revoked";
+
+export interface PlaidLinkToken {
+  link_token: string;
+  expiration: string;
+}
+
+export interface PlaidSyncSummary {
+  state?: string;
+  added_count?: number;
+  modified_count?: number;
+  removed_count?: number;
+  skipped_count?: number;
+  last_error?: string;
+}
+
+export interface PlaidAccountView {
+  plaid_account_id: string;
+  account_id: number | null;
+  name: string;
+  official_name: string;
+  mask: string;
+  type: string;
+  subtype: string;
+  currency: string;
+  supported: boolean;
+  unsupported_reason: string;
+  import_from: string | null;
+  mapped: boolean;
+}
+
+export interface PlaidItemView {
+  id: number;
+  institution_name: string;
+  status: PlaidItemStatus;
+  last_synced_at: string | null;
+  last_checked_at: string | null;
+  last_failed_update: string | null;
+  initial_update_complete: boolean;
+  historical_update_complete: boolean;
+  last_error: string;
+  sync: PlaidSyncSummary | null;
+  accounts: PlaidAccountView[];
+}
+
+export interface PlaidLinkTokenResponse {
+  link_token: string;
+  expiration: string;
+}
+
+export interface PlaidExchangeResponse {
+  item: PlaidItemView;
+  accounts: PlaidAccountView[];
+}
+
+export interface PlaidMappingInput {
+  plaid_account_id: string;
+  name: string;
+  import_from: string;
+}
+
+export interface PlaidMapResponse {
+  accounts: Account[];
+  job_id?: number;
+  status?: string;
 }

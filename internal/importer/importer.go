@@ -49,7 +49,7 @@ type Options struct {
 	Data        []byte
 	AccountID   int64
 	AccountName string
-	SpaceID     int64
+	UserID      int64
 	PeriodStart *string
 	PeriodEnd   *string
 }
@@ -242,9 +242,15 @@ func resolveAccount(ctx context.Context, st *db.Store, opts Options) (domain.Acc
 		if errors.Is(err, domain.ErrNotFound) {
 			return domain.Account{}, domain.Invalid("account", "account does not exist")
 		}
-		return account, err
+		if err != nil {
+			return domain.Account{}, err
+		}
+		if opts.UserID > 0 && account.UserID != opts.UserID {
+			return domain.Account{}, domain.Invalid("account", "account belongs to another user")
+		}
+		return account, nil
 	}
-	account, err := st.GetAccountByName(ctx, opts.SpaceID, opts.AccountName)
+	account, err := st.GetAccountByName(ctx, opts.UserID, opts.AccountName)
 	if errors.Is(err, domain.ErrNotFound) {
 		return domain.Account{}, domain.Invalid("account", "account does not exist")
 	}

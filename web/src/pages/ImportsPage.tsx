@@ -7,7 +7,7 @@ import { Notice } from "../components/Notice";
 import { PageHead } from "../components/PageHead";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useQuery } from "../hooks/useQuery";
-import { useSpaceId } from "../hooks/useSpaceId";
+import { useUserId } from "../hooks/useUserId";
 import { formatTimestamp } from "../lib/period";
 
 const MAX_FILE_SIZE = 64 * 1024 * 1024;
@@ -65,14 +65,17 @@ function validateUpload(input: {
 export function ImportsPage() {
   useDocumentTitle("Imports");
   const navigate = useNavigate();
-  const spaceId = useSpaceId();
-  const data = useQuery(async (signal) => {
-    const [imports, accounts] = await Promise.all([
-      api.listImports(spaceId, signal),
-      api.listAccounts(spaceId, signal),
-    ]);
-    return { imports, accounts };
-  }, [spaceId]);
+  const userId = useUserId();
+  const data = useQuery(
+    async (signal) => {
+      const [imports, accounts] = await Promise.all([
+        api.listImports(userId, signal),
+        api.listAccounts(userId, signal),
+      ]);
+      return { imports, accounts };
+    },
+    [userId],
+  );
 
   const [file, setFile] = useState<File | null>(null);
   const [accountId, setAccountId] = useState("");
@@ -85,9 +88,8 @@ export function ImportsPage() {
 
   const rows = data.data?.imports ?? [];
   const accounts = data.data?.accounts ?? [];
-  const names = new Map(
-    accounts.map((account) => [account.id, account.name]),
-  );
+  const importAccounts = accounts.filter((account) => !account.plaid_linked);
+  const names = new Map(accounts.map((account) => [account.id, account.name]));
 
   const validationError = validateUpload({
     file,
@@ -121,7 +123,7 @@ export function ImportsPage() {
         periodEnd,
       });
       navigate(
-        `/s/${spaceId}/transactions?account_id=${accountId}&from=${periodStart}&to=${periodEnd}`,
+        `/u/${userId}/transactions?account_id=${accountId}&from=${periodStart}&to=${periodEnd}`,
       );
     } catch (cause) {
       setServerError(apiErrorMessage(cause));
@@ -133,9 +135,10 @@ export function ImportsPage() {
 
   return (
     <>
-      <PageHead
-        title="Imports"
-      />
+      <PageHead title="Imports" />
+      <Notice kind="ok" title="CSV fallback.">
+        Use CSV import for an account that Plaid does not support.
+      </Notice>
 
       {data.error ? <Notice>{data.error}</Notice> : null}
       {error ? <Notice>{error}</Notice> : null}
@@ -213,7 +216,7 @@ export function ImportsPage() {
               className="select"
             >
               <option value="">Select an account</option>
-              {accounts.map((account) => (
+              {importAccounts.map((account) => (
                 <option key={account.id} value={account.id}>
                   {account.name}
                 </option>
@@ -301,10 +304,16 @@ export function ImportsPage() {
                     <td>
                       <span className="source">{record.file_name}</span>
                     </td>
-                    <td>{record.account_name ?? names.get(record.account_id) ?? ""}</td>
+                    <td>
+                      {record.account_name ??
+                        names.get(record.account_id) ??
+                        ""}
+                    </td>
                     <td className="cell-date">{periodLabel(record)}</td>
                     <td className="cell-amount">{record.row_count}</td>
-                    <td className="cell-date">{formatTimestamp(record.imported_at)}</td>
+                    <td className="cell-date">
+                      {formatTimestamp(record.imported_at)}
+                    </td>
                   </tr>
                 ))
               )}

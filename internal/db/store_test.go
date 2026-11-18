@@ -19,12 +19,6 @@ INSERT INTO user_emails (email, user_id, created_at) VALUES
     ('alex.work@example.com', 1, '2026-01-01T00:00:00Z'),
     ('alex.other@example.com', 1, '2026-01-01T00:00:00Z'),
     ('sam@example.com', 2, '2026-01-01T00:00:00Z');
-INSERT INTO spaces (id, kind, name, created_at) VALUES
-    (1, 'personal', 'Alex', '2026-01-01T00:00:00Z'),
-    (2, 'personal', 'Sam', '2026-01-01T00:00:00Z'),
-    (3, 'shared', 'Shared', '2026-01-01T00:00:00Z');
-INSERT INTO space_members (space_id, user_id) VALUES
-    (1, 1), (3, 1), (2, 2), (3, 2);
 `
 
 const testEmail = "alex.work@example.com"
@@ -45,25 +39,21 @@ func newStore(t *testing.T) *db.Store {
 	return st
 }
 
-// testSpaceID returns the personal space of the first test user.
-func testSpaceID(t *testing.T, st *db.Store) int64 {
+// testUserID returns the first test user.
+func testUserID(t *testing.T, st *db.Store) int64 {
 	t.Helper()
 	user, err := st.UserByEmail(context.Background(), testEmail)
 	if err != nil {
 		t.Fatal(err)
 	}
-	space, err := st.PersonalSpace(context.Background(), user.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return space.ID
+	return user.ID
 }
 
 func mustAccount(t *testing.T, st *db.Store, name string) domain.Account {
 	t.Helper()
 	a, err := st.CreateAccount(context.Background(), domain.Account{
-		SpaceID: testSpaceID(t, st),
-		Name:    name, Type: domain.AccountCreditCard, Currency: "CAD",
+		UserID: testUserID(t, st),
+		Name:   name, Type: domain.AccountCreditCard, Currency: "CAD",
 		Format: domain.FormatAmexCA,
 	})
 	if err != nil {
@@ -82,15 +72,15 @@ func TestMigrateIsIdempotent(t *testing.T) {
 func TestAccountsAreCaseInsensitiveUnique(t *testing.T) {
 	st := newStore(t)
 	mustAccount(t, st, "Amex")
-	spaceID := testSpaceID(t, st)
+	userID := testUserID(t, st)
 	_, err := st.CreateAccount(context.Background(), domain.Account{
-		SpaceID: spaceID, Name: "amex", Type: domain.AccountSavings, Currency: "CAD",
+		UserID: userID, Name: "amex", Type: domain.AccountSavings, Currency: "CAD",
 		Format: domain.FormatAmexCA,
 	})
 	if !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("want conflict, got %v", err)
 	}
-	a, err := st.GetAccountByName(context.Background(), spaceID, "AMEX")
+	a, err := st.GetAccountByName(context.Background(), userID, "AMEX")
 	if err != nil || a.Name != "Amex" {
 		t.Fatalf("lookup failed: %v %v", a, err)
 	}
@@ -105,8 +95,8 @@ func TestAccountFormatIsValidatedAndStored(t *testing.T) {
 	}
 	for _, format := range []string{"", "unknown"} {
 		_, err := st.CreateAccount(ctx, domain.Account{
-			SpaceID: testSpaceID(t, st),
-			Name:    "Bad " + format, Type: domain.AccountCreditCard, Currency: "CAD",
+			UserID: testUserID(t, st),
+			Name:   "Bad " + format, Type: domain.AccountCreditCard, Currency: "CAD",
 			Format: format,
 		})
 		if !errors.Is(err, domain.ErrValidation) {
@@ -119,12 +109,12 @@ func TestLabelsAreCaseInsensitiveUniqueAndDeleteKeepsRows(t *testing.T) {
 	st := newStore(t)
 	ctx := context.Background()
 	acct := mustAccount(t, st, "Amex")
-	spaceID := testSpaceID(t, st)
-	label, err := st.CreateLabel(ctx, spaceID, "Food")
+	userID := testUserID(t, st)
+	label, err := st.CreateLabel(ctx, userID, "Food")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateLabel(ctx, spaceID, "food"); !errors.Is(err, domain.ErrConflict) {
+	if _, err := st.CreateLabel(ctx, userID, "food"); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("want conflict, got %v", err)
 	}
 	tx, err := st.CreateTransaction(ctx, domain.Transaction{
@@ -146,6 +136,63 @@ func TestLabelsAreCaseInsensitiveUniqueAndDeleteKeepsRows(t *testing.T) {
 	}
 	if got.LabelID != nil {
 		t.Fatalf("label was not cleared: %v", got.LabelID)
+	}
+}
+
+func TestTransactionsStartUnreviewedAndFilter(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	acct := mustAccount(t, st, "Amex")
+	first, err := st.CreateTransaction(ctx, domain.Transaction{
+		AccountID: acct.ID, PostedOn: "2026-10-01", AmountMinor: -1000, Payee: "Coffee",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateTransaction(ctx, domain.Transaction{
+		AccountID: acct.ID, PostedOn: "2026-10-02", AmountMinor: -2000, Payee: "Lunch",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	unreviewed := false
+	page, err := st.ListTransactions(ctx, domain.TransactionFilter{Reviewed: &unreviewed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.TotalCount != 2 || page.Transactions[0].Reviewed {
+		t.Fatalf("new rows must be unreviewed: %+v", page)
+	}
+
+	reviewed := true
+	if _, err := st.UpdateTransaction(ctx, first.ID, domain.TransactionPatch{Reviewed: &reviewed}); err != nil {
+		t.Fatal(err)
+	}
+	page, err = st.ListTransactions(ctx, domain.TransactionFilter{Reviewed: &unreviewed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.TotalCount != 1 {
+		t.Fatalf("unreviewed count = %d, want 1", page.TotalCount)
+	}
+	page, err = st.ListTransactions(ctx, domain.TransactionFilter{Reviewed: &reviewed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.TotalCount != 1 || !page.Transactions[0].Reviewed {
+		t.Fatalf("reviewed rows: %+v", page)
+	}
+}
+
+func TestMigration0006AddsReviewed(t *testing.T) {
+	st := newStore(t)
+	var n int
+	if err := st.DB.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM pragma_table_info('transactions') WHERE name = 'reviewed'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("reviewed column count = %d, want 1", n)
 	}
 }
 
@@ -240,42 +287,35 @@ func TestSoftDeleteAndBulkDelete(t *testing.T) {
 	}
 }
 
-func TestSpacesKeepDataApart(t *testing.T) {
+func TestUsersKeepDataApart(t *testing.T) {
 	st := newStore(t)
 	ctx := context.Background()
 	user, err := st.UserByEmail(ctx, testEmail)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mine, err := st.PersonalSpace(ctx, user.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	other, err := st.FindSpaceByName(ctx, "Sam")
+	other, err := st.FindUserByName(ctx, "Sam")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreateAccount(ctx, domain.Account{
-		SpaceID: mine.ID, Name: "Amex", Type: domain.AccountCreditCard,
+		UserID: user.ID, Name: "Amex", Type: domain.AccountCreditCard,
 		Currency: "CAD", Format: domain.FormatAmexCA,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	samAccount, err := st.CreateAccount(ctx, domain.Account{
-		SpaceID: other.ID, Name: "Amex", Type: domain.AccountCreditCard,
+		UserID: other.ID, Name: "Amex", Type: domain.AccountCreditCard,
 		Currency: "CAD", Format: domain.FormatAmexCA,
 	})
 	if err != nil {
-		t.Fatalf("a duplicate name in another space must pass: %v", err)
+		t.Fatalf("a duplicate name for another user must pass: %v", err)
 	}
-	if _, err := st.CreateLabel(ctx, mine.ID, "Food"); err != nil {
+	if _, err := st.CreateLabel(ctx, user.ID, "Food"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreateLabel(ctx, other.ID, "Food"); err != nil {
-		t.Fatalf("a duplicate label in another space must pass: %v", err)
-	}
-	if _, err := st.GetSpace(ctx, user.ID, other.ID); !errors.Is(err, domain.ErrNotFound) {
-		t.Fatalf("a foreign space must return not found, got %v", err)
+		t.Fatalf("a duplicate label for another user must pass: %v", err)
 	}
 	accounts, err := st.ListAccounts(ctx, other.ID)
 	if err != nil || len(accounts) != 1 {
@@ -287,11 +327,11 @@ func TestSpacesKeepDataApart(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	page, err := st.ListTransactions(ctx, domain.TransactionFilter{SpaceID: mine.ID})
+	page, err := st.ListTransactions(ctx, domain.TransactionFilter{UserID: user.ID})
 	if err != nil || page.TotalCount != 0 {
-		t.Fatalf("a space must not list foreign rows: %+v %v", page, err)
+		t.Fatalf("a user must not list foreign rows: %+v %v", page, err)
 	}
-	dashboard, err := st.Dashboard(ctx, mine.ID, "2026-10", &samAccount.ID)
+	dashboard, err := st.Dashboard(ctx, user.ID, "2026-10", &samAccount.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
