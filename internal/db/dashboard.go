@@ -10,15 +10,15 @@ import (
 )
 
 // LatestDashboardMonth returns the latest month with included transactions in
-// one space. If accountID is not nil, it limits the search to that account.
+// one user. If accountID is not nil, it limits the search to that account.
 // If no row exists, it returns the current month in YYYY-MM.
-func (s *Store) LatestDashboardMonth(ctx context.Context, spaceID int64, accountID *int64) (string, error) {
+func (s *Store) LatestDashboardMonth(ctx context.Context, userID int64, accountID *int64) (string, error) {
 	query := `
 		SELECT MAX(posted_on)
 		FROM transactions
-		WHERE deleted_at IS NULL AND excluded = 0`
-	args := []any{spaceID}
-	query += ` AND account_id IN (SELECT id FROM accounts WHERE space_id = ?)`
+		WHERE deleted_at IS NULL AND excluded = 0 AND needs_review = 0`
+	args := []any{userID}
+	query += ` AND account_id IN (SELECT id FROM accounts WHERE user_id = ?)`
 	if accountID != nil {
 		query += ` AND account_id = ?`
 		args = append(args, *accountID)
@@ -33,8 +33,42 @@ func (s *Store) LatestDashboardMonth(ctx context.Context, spaceID int64, account
 	return parseNow().Format(domain.MonthLayout), nil
 }
 
-// Dashboard builds the data for one calendar month in one space.
-func (s *Store) Dashboard(ctx context.Context, spaceID int64, month string, accountID *int64) (domain.Dashboard, error) {
+// DashboardMonths returns the months with included rows in one user. The
+// order is newest first. If accountID is not nil, it limits the list to that
+// account.
+func (s *Store) DashboardMonths(ctx context.Context, userID int64, accountID *int64) ([]string, error) {
+	query := `
+		SELECT DISTINCT substr(posted_on, 1, 7) AS month
+		FROM transactions
+		WHERE deleted_at IS NULL AND excluded = 0 AND needs_review = 0
+			AND account_id IN (SELECT id FROM accounts WHERE user_id = ?)`
+	args := []any{userID}
+	if accountID != nil {
+		query += ` AND account_id = ?`
+		args = append(args, *accountID)
+	}
+	query += ` ORDER BY month DESC`
+	rows, err := s.DB.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	defer rows.Close()
+	months := []string{}
+	for rows.Next() {
+		var month string
+		if err := rows.Scan(&month); err != nil {
+			return nil, mapErr(err)
+		}
+		months = append(months, month)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, mapErr(err)
+	}
+	return months, nil
+}
+
+// Dashboard builds the data for one calendar month for one user.
+func (s *Store) Dashboard(ctx context.Context, userID int64, month string, accountID *int64) (domain.Dashboard, error) {
 	if err := domain.ValidateMonth(month); err != nil {
 		return domain.Dashboard{}, err
 	}
@@ -52,29 +86,33 @@ func (s *Store) Dashboard(ctx context.Context, spaceID int64, month string, acco
 		Recent:     []domain.Transaction{},
 	}
 
-	accountFilter := " AND account_id IN (SELECT id FROM accounts WHERE space_id = ?)"
-	args := []any{firstDay, nextMonth, spaceID}
+	accountFilter := " AND account_id IN (SELECT id FROM accounts WHERE user_id = ?)"
+	args := []any{firstDay, nextMonth, userID}
 	if accountID != nil {
 		accountFilter += " AND account_id = ?"
 		args = append(args, *accountID)
 	}
 
+	var includesPending int
 	err := s.DB.QueryRowContext(ctx, `
 		SELECT
-			COALESCE(SUM(CASE WHEN amount_minor > 0 THEN amount_minor ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN amount_minor < 0 THEN -amount_minor ELSE 0 END), 0),
-			COALESCE(SUM(amount_minor), 0),
-			COUNT(*),
-			COALESCE(SUM(CASE WHEN amount_minor < 0 THEN 1 ELSE 0 END), 0),
-			COALESCE(-MIN(amount_minor), 0)
+			COALESCE(SUM(CASE WHEN excluded = 0 AND needs_review = 0 AND amount_minor > 0 THEN amount_minor ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN excluded = 0 AND needs_review = 0 AND amount_minor < 0 THEN -amount_minor ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN excluded = 0 AND needs_review = 0 THEN amount_minor ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN excluded = 0 AND needs_review = 0 THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN excluded = 0 AND needs_review = 0 AND amount_minor < 0 THEN 1 ELSE 0 END), 0),
+			COALESCE(-MIN(CASE WHEN excluded = 0 AND needs_review = 0 THEN amount_minor END), 0),
+			COALESCE(SUM(CASE WHEN needs_review = 1 THEN 1 ELSE 0 END), 0),
+			COALESCE(MAX(CASE WHEN pending = 1 THEN 1 ELSE 0 END), 0)
 		FROM transactions
-		WHERE deleted_at IS NULL AND excluded = 0
+		WHERE deleted_at IS NULL
 			AND posted_on >= ? AND posted_on < ?`+accountFilter, args...).
 		Scan(&d.MoneyIn, &d.MoneyOut, &d.Net, &d.TransactionCount,
-			&d.ExpenseCount, &d.LargestExpense)
+			&d.ExpenseCount, &d.LargestExpense, &d.NeedsReviewCount, &includesPending)
 	if err != nil {
 		return domain.Dashboard{}, mapErr(err)
 	}
+	d.IncludesPending = includesPending != 0
 	if d.Days > 0 {
 		d.AverageDaily = d.MoneyOut / int64(d.Days)
 	}
@@ -91,7 +129,7 @@ func (s *Store) Dashboard(ctx context.Context, spaceID int64, month string, acco
 			COALESCE(SUM(-t.amount_minor), 0), COUNT(*)
 		FROM transactions t
 		LEFT JOIN labels l ON l.id = t.label_id
-		WHERE t.deleted_at IS NULL AND t.excluded = 0
+		WHERE t.deleted_at IS NULL AND t.excluded = 0 AND t.needs_review = 0
 			AND t.posted_on >= ? AND t.posted_on < ?`+accountFilter+`
 		GROUP BY t.label_id
 		ORDER BY SUM(-t.amount_minor) DESC, 2 ASC`, args...)
@@ -124,7 +162,7 @@ func (s *Store) Dashboard(ctx context.Context, spaceID int64, month string, acco
 		SELECT b.label_id, l.name, b.amount_minor
 		FROM budgets b
 		JOIN labels l ON l.id = b.label_id
-		WHERE l.space_id = ?`, spaceID)
+		WHERE l.user_id = ?`, userID)
 	if err != nil {
 		return domain.Dashboard{}, mapErr(err)
 	}
@@ -216,7 +254,7 @@ func (s *Store) Dashboard(ctx context.Context, spaceID int64, month string, acco
 	rows, err = s.DB.QueryContext(ctx, `
 		SELECT payee, COALESCE(SUM(-amount_minor), 0), COUNT(*)
 		FROM transactions
-		WHERE deleted_at IS NULL AND excluded = 0
+		WHERE deleted_at IS NULL AND excluded = 0 AND needs_review = 0
 			AND posted_on >= ? AND posted_on < ?
 			AND amount_minor < 0`+accountFilter+`
 		GROUP BY payee
@@ -241,7 +279,7 @@ func (s *Store) Dashboard(ctx context.Context, spaceID int64, month string, acco
 
 	included := false
 	recent, err := s.ListTransactions(ctx, domain.TransactionFilter{
-		SpaceID:   spaceID,
+		UserID:    userID,
 		AccountID: accountID,
 		From:      firstDay,
 		To:        end.AddDate(0, 0, -1).Format(domain.DateLayout),

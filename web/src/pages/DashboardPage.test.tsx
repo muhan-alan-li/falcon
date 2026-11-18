@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { DashboardPage } from "./DashboardPage";
 
@@ -13,8 +19,26 @@ function json(body: unknown): Promise<Response> {
 }
 
 const accounts = [
-  { id: 1, name: "Amex", type: "credit_card", currency: "CAD", created_at: "2026-01-01T00:00:00Z" },
-  { id: 2, name: "Checking", type: "chequing", currency: "CAD", created_at: "2026-01-01T00:00:00Z" },
+  {
+    id: 1,
+    user_id: 1,
+    name: "Amex",
+    type: "credit_card",
+    currency: "CAD",
+    format: "amex_ca",
+    plaid_linked: false,
+    created_at: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: 2,
+    user_id: 1,
+    name: "Checking",
+    type: "chequing",
+    currency: "CAD",
+    format: "rbc_ca",
+    plaid_linked: false,
+    created_at: "2026-01-01T00:00:00Z",
+  },
 ];
 
 const dashboard = {
@@ -51,6 +75,8 @@ const dashboard = {
   budget_pct: 100,
   over_budget_count: 2,
   over_budget_minor: 17795,
+  needs_review_count: 0,
+  includes_pending: false,
 };
 
 afterEach(() => {
@@ -62,7 +88,7 @@ function renderDashboard(path: string) {
   render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/s/:spaceId/dashboard" element={<DashboardPage />} />
+        <Route path="/u/:userId/dashboard" element={<DashboardPage />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -75,17 +101,73 @@ describe("DashboardPage", () => {
       if (url.includes("/api/v1/accounts")) {
         return json({ accounts });
       }
+      if (url.includes("/api/v1/dashboard/months")) {
+        return json({ months: ["2026-10", "2026-09"] });
+      }
       if (url.includes("/api/v1/dashboard")) {
         return json(dashboard);
+      }
+      if (url.includes("/api/v1/plaid/items")) {
+        return json({ items: [] });
+      }
+      if (url.includes("/api/v1/imports")) {
+        return json({ imports: [] });
       }
       return json({ error: { code: "not_found", message: "not found" } });
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    renderDashboard("/s/1/dashboard");
+    renderDashboard("/u/1/dashboard");
 
     expect(screen.getByText(/Loading dashboard/)).toBeInTheDocument();
     expect(await screen.findByText("Groceries")).toBeInTheDocument();
+  });
+
+  it("shows the unlabeled slice in grey", async () => {
+    const unlabeledDashboard = {
+      ...dashboard,
+      categories: [
+        ...dashboard.categories,
+        {
+          label_id: null,
+          label_name: "Unlabeled",
+          spend_minor: 1200,
+          transaction_count: 2,
+          monthly_budget_minor: null,
+          remaining_minor: null,
+          over_budget: false,
+          over_budget_by_minor: 0,
+          share_pct: 3,
+        },
+      ],
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/accounts")) {
+        return json({ accounts });
+      }
+      if (url.includes("/api/v1/dashboard/months")) {
+        return json({ months: ["2026-10", "2026-09"] });
+      }
+      if (url.includes("/api/v1/dashboard")) {
+        return json(unlabeledDashboard);
+      }
+      if (url.includes("/api/v1/plaid/items")) {
+        return json({ items: [] });
+      }
+      if (url.includes("/api/v1/imports")) {
+        return json({ imports: [] });
+      }
+      return json({ error: { code: "not_found", message: "not found" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderDashboard("/u/1/dashboard?month=2026-10");
+
+    const slice = await screen.findByRole("button", {
+      name: /^Unlabeled:/,
+    });
+    expect(slice).toHaveAttribute("stroke", "var(--chart-unlabeled)");
   });
 
   it("uses the default month from the API response", async () => {
@@ -94,20 +176,38 @@ describe("DashboardPage", () => {
       if (url.includes("/api/v1/accounts")) {
         return json({ accounts });
       }
+      if (url.includes("/api/v1/dashboard/months")) {
+        return json({ months: ["2026-10", "2026-09"] });
+      }
       if (url.includes("/api/v1/dashboard")) {
         return json(dashboard);
       }
+      if (url.includes("/api/v1/plaid/items")) {
+        return json({ items: [] });
+      }
+      if (url.includes("/api/v1/imports")) {
+        return json({ imports: [] });
+      }
       if (url.includes("/api/v1/transactions")) {
-        return json({ transactions: [], total: 0 });
+        return json({
+          transactions: [],
+          total_count: 0,
+          included_count: 0,
+          total_minor: 0,
+          limit: 200,
+          offset: 0,
+        });
       }
       return json({ error: { code: "not_found", message: "not found" } });
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    renderDashboard("/s/1/dashboard");
+    renderDashboard("/u/1/dashboard");
 
     expect(await screen.findByText("Overview")).toBeInTheDocument();
-    expect(await screen.findByText("October 2026")).toBeInTheDocument();
+    expect(
+      await screen.findByText("October 2026", { selector: ".period-range" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("985.01")).toBeInTheDocument();
     expect(screen.getByText("Groceries")).toBeInTheDocument();
     expect(screen.getByText("760.90")).toBeInTheDocument();
@@ -135,21 +235,34 @@ describe("DashboardPage", () => {
       if (url.includes("/api/v1/accounts")) {
         return json({ accounts });
       }
+      if (url.includes("/api/v1/dashboard/months")) {
+        return json({ months: ["2026-10", "2026-09"] });
+      }
       if (url.includes("/api/v1/dashboard")) {
         return json(dashboard);
+      }
+      if (url.includes("/api/v1/plaid/items")) {
+        return json({ items: [] });
+      }
+      if (url.includes("/api/v1/imports")) {
+        return json({ imports: [] });
       }
       return json({ error: { code: "not_found", message: "not found" } });
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    renderDashboard("/s/1/dashboard?month=2026-10&account_id=1");
+    renderDashboard("/u/1/dashboard?month=2026-10&account_id=1");
 
-    expect(await screen.findByText("October 2026")).toBeInTheDocument();
+    expect(
+      await screen.findByText("October 2026", { selector: ".period-range" }),
+    ).toBeInTheDocument();
 
     const dashboardCalls = fetchMock.mock.calls
       .map((call) => String(call[0]))
       .filter((url) => url.includes("/api/v1/dashboard"));
-    expect(dashboardCalls.some((url) => url.includes("account_id=1"))).toBe(true);
+    expect(dashboardCalls.some((url) => url.includes("account_id=1"))).toBe(
+      true,
+    );
   });
 
   it("requests a new month when the month changes", async () => {
@@ -158,16 +271,25 @@ describe("DashboardPage", () => {
       if (url.includes("/api/v1/accounts")) {
         return json({ accounts });
       }
+      if (url.includes("/api/v1/dashboard/months")) {
+        return json({ months: ["2026-10", "2026-09"] });
+      }
       if (url.includes("/api/v1/dashboard")) {
         return json(dashboard);
+      }
+      if (url.includes("/api/v1/plaid/items")) {
+        return json({ items: [] });
+      }
+      if (url.includes("/api/v1/imports")) {
+        return json({ imports: [] });
       }
       return json({ error: { code: "not_found", message: "not found" } });
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    renderDashboard("/s/1/dashboard?month=2026-10");
+    renderDashboard("/u/1/dashboard?month=2026-10");
 
-    const monthInput = await screen.findByDisplayValue("2026-10");
+    const monthInput = await screen.findByRole("combobox", { name: "Month" });
     fireEvent.change(monthInput, { target: { value: "2026-09" } });
 
     await waitFor(() => {

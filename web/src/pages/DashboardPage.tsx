@@ -1,24 +1,27 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { api } from "../api/client";
-import type { CategorySpend, Transaction } from "../api/types";
+import { ApiError, api } from "../api/client";
+import type { CategorySpend, PlaidItemView, Transaction } from "../api/types";
 import { Notice } from "../components/Notice";
 import { PageHead } from "../components/PageHead";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useQuery } from "../hooks/useQuery";
-import { useSpaceId } from "../hooks/useSpaceId";
+import { useSession } from "../hooks/useSession";
+import { useUserId } from "../hooks/useUserId";
 import { formatMinor } from "../lib/money";
 import {
   currentMonth,
   formatMonthLabel,
   formatMonthShort,
+  formatTimestamp,
   monthBounds,
   previousMonth,
 } from "../lib/period";
 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const ACCOUNT_PATTERN = /^[1-9]\d*$/;
+const UNLABELED_COLOR = "var(--chart-unlabeled)";
 
 interface PieSlice extends CategorySpend {
   value: number;
@@ -30,17 +33,46 @@ function categoryKey(category: Pick<CategorySpend, "label_id">): string {
   return category.label_id === null ? "unlabeled" : String(category.label_id);
 }
 
-function sliceColor(index: number, total: number): string {
+function sliceColor(
+  index: number,
+  total: number,
+  labelId: number | null,
+): string {
+  if (labelId === null) {
+    return UNLABELED_COLOR;
+  }
   const strong = 86;
   const light = 28;
   const pct =
-    total <= 1 ? strong : Math.round(strong - (index / (total - 1)) * (strong - light));
+    total <= 1
+      ? strong
+      : Math.round(strong - (index / (total - 1)) * (strong - light));
   return `color-mix(in srgb, var(--accent) ${pct}%, white)`;
+}
+
+function newestPlaidItem(items: PlaidItemView[]): PlaidItemView | null {
+  if (items.length === 0) {
+    return null;
+  }
+  const score = (item: PlaidItemView): string =>
+    item.last_checked_at ?? item.last_synced_at ?? "";
+  let best = items[0] as PlaidItemView;
+  for (const item of items.slice(1)) {
+    const a = score(item);
+    const b = score(best);
+    if (a > b || (b === "" && a !== "")) {
+      best = item;
+    }
+  }
+  return best;
 }
 
 function pieSlices(categories: CategorySpend[]): PieSlice[] {
   const positive = categories.filter((category) => category.spend_minor > 0);
-  const total = positive.reduce((sum, category) => sum + category.spend_minor, 0);
+  const total = positive.reduce(
+    (sum, category) => sum + category.spend_minor,
+    0,
+  );
   if (total <= 0) {
     return [];
   }
@@ -52,7 +84,7 @@ function pieSlices(categories: CategorySpend[]): PieSlice[] {
       ...category,
       value,
       offset,
-      color: sliceColor(index, positive.length),
+      color: sliceColor(index, positive.length, category.label_id),
     });
     offset += value;
   });
@@ -94,7 +126,10 @@ function PieChart({
       ? Math.round((budgetedSpendMinor / totalBudgetMinor) * 100)
       : 0;
 
-  function budgetNote(category: CategorySpend): { text: string; over: boolean } {
+  function budgetNote(category: CategorySpend): {
+    text: string;
+    over: boolean;
+  } {
     const budget = category.monthly_budget_minor;
     if (budget === null) {
       return { text: "No budget", over: false };
@@ -207,7 +242,12 @@ function PieChart({
           </>
         ) : (
           <>
-            <text x="20" y="19" textAnchor="middle" className="pie-center-value">
+            <text
+              x="20"
+              y="19"
+              textAnchor="middle"
+              className="pie-center-value"
+            >
               {formatMinor(totalSpend)}
             </text>
             <text
@@ -231,7 +271,13 @@ function PieChart({
           const budget = budgetNote(category);
           const change = changeNote(category);
           const slice = slices.find((item) => categoryKey(item) === key);
-          const swatch = slice?.color ?? sliceColor(index, Math.max(categories.length, 1));
+          const swatch =
+            slice?.color ??
+            sliceColor(
+              index,
+              Math.max(categories.length, 1),
+              category.label_id,
+            );
           return (
             <li key={key}>
               <button
@@ -283,13 +329,13 @@ function PieChart({
 function CategoryBreakdown({
   category,
   month,
-  spaceId,
+  userId,
   accountId,
   onClose,
 }: {
   category: CategorySpend;
   month: string;
-  spaceId: number;
+  userId: number;
   accountId?: number;
   onClose: () => void;
 }) {
@@ -298,7 +344,7 @@ function CategoryBreakdown({
     (signal) =>
       api.listTransactions(
         {
-          space_id: spaceId,
+          user_id: userId,
           account_id: accountId,
           label_id: category.label_id ?? undefined,
           unlabeled: category.label_id === null ? true : undefined,
@@ -310,18 +356,22 @@ function CategoryBreakdown({
         },
         signal,
       ),
-    [category.label_id, month, spaceId, accountId],
+    [category.label_id, month, userId, accountId],
   );
 
   const transactions: Transaction[] = data?.transactions ?? [];
 
   return (
-    <section className="dashboard-breakdown" aria-label={`${category.label_name} breakdown`}>
+    <section
+      className="dashboard-breakdown"
+      aria-label={`${category.label_name} breakdown`}
+    >
       <div className="dashboard-breakdown-head">
         <div>
           <h3 className="section-title">{category.label_name}</h3>
           <p className="muted">
-            {category.transaction_count} transactions · {formatMinor(category.spend_minor)}
+            {category.transaction_count} transactions ·{" "}
+            {formatMinor(category.spend_minor)}
           </p>
         </div>
         <button type="button" className="btn btn-secondary" onClick={onClose}>
@@ -348,7 +398,11 @@ function CategoryBreakdown({
                     <td>{tx.posted_on}</td>
                     <td>{tx.payee || "—"}</td>
                     <td>{tx.memo || "—"}</td>
-                    <td className={tx.amount_minor < 0 ? "num is-negative" : "num"}>
+                    <td
+                      className={
+                        tx.amount_minor < 0 ? "num is-negative" : "num"
+                      }
+                    >
                       {formatMinor(tx.amount_minor)}
                     </td>
                   </tr>
@@ -367,7 +421,9 @@ function CategoryBreakdown({
 export function DashboardPage() {
   useDocumentTitle("Dashboard");
 
-  const spaceId = useSpaceId();
+  const userId = useUserId();
+  const session = useSession();
+  const readOnly = session !== null && session.user.id !== userId;
   const [searchParams, setSearchParams] = useSearchParams();
   const monthParam = searchParams.get("month");
   const accountParam = searchParams.get("account_id");
@@ -379,15 +435,52 @@ export function DashboardPage() {
       : undefined;
 
   const accounts = useQuery(
-    (signal) => api.listAccounts(spaceId, signal),
-    [spaceId],
+    (signal) => api.listAccounts(userId, signal),
+    [userId],
   );
   const { data, error, loading } = useQuery(
-    (signal) => api.dashboard(spaceId, month || undefined, accountId, signal),
-    [spaceId, month, accountId],
+    (signal) => api.dashboard(userId, month || undefined, accountId, signal),
+    [userId, month, accountId],
   );
+  const months = useQuery(
+    (signal) => api.dashboardMonths(userId, accountId, signal),
+    [userId, accountId],
+  );
+  const plaidItems = useQuery(
+    async (signal) => {
+      try {
+        return await api.listPlaidItems(userId, signal);
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.code === "plaid_disabled") {
+          return null;
+        }
+        throw cause;
+      }
+    },
+    [userId],
+  );
+  const imports = useQuery(
+    (signal) => api.listImports(userId, signal),
+    [userId],
+  );
+  const [bannerDismissed, setBannerDismissed] = useState(false);
+
+  useEffect(() => {
+    const key = `plaid-banner-dismissed:${userId}`;
+    setBannerDismissed(window.localStorage.getItem(key) === "1");
+  }, [userId]);
+
+  function dismissBanner() {
+    const key = `plaid-banner-dismissed:${userId}`;
+    window.localStorage.setItem(key, "1");
+    setBannerDismissed(true);
+  }
 
   const shownMonth = month || data?.month || currentMonth();
+  const monthOptions = Array.from(new Set([shownMonth, ...(months.data ?? [])]))
+    .filter((value) => value !== "")
+    .sort()
+    .reverse();
 
   const activeMonth = month || data?.month || "";
   const compareMonth = activeMonth === "" ? "" : previousMonth(activeMonth);
@@ -400,7 +493,12 @@ export function DashboardPage() {
           spends: new Map<number | null, number>(),
         };
       }
-      const result = await api.dashboard(spaceId, compareMonth, accountId, signal);
+      const result = await api.dashboard(
+        userId,
+        compareMonth,
+        accountId,
+        signal,
+      );
       return {
         month: compareMonth,
         hasData: result.transaction_count > 0,
@@ -412,7 +510,7 @@ export function DashboardPage() {
         ),
       };
     },
-    [compareMonth, spaceId, accountId],
+    [compareMonth, userId, accountId],
   );
   const previousSpend =
     previous.data &&
@@ -467,7 +565,7 @@ export function DashboardPage() {
 
   useEffect(() => {
     setSelected(null);
-  }, [shownMonth, accountId, spaceId]);
+  }, [shownMonth, accountId, userId]);
 
   useEffect(() => {
     const list = accounts.data;
@@ -490,9 +588,22 @@ export function DashboardPage() {
 
   function toggleSelected(category: CategorySpend): void {
     setSelected((current) =>
-      current && categoryKey(current) === categoryKey(category) ? null : category,
+      current && categoryKey(current) === categoryKey(category)
+        ? null
+        : category,
     );
   }
+
+  const plaidList = plaidItems.data ?? [];
+  const importList = imports.data ?? [];
+  const showConnectBanner =
+    !readOnly &&
+    !bannerDismissed &&
+    plaidItems.data !== null &&
+    imports.data !== null &&
+    plaidList.length === 0 &&
+    importList.length === 0;
+  const newestItem = newestPlaidItem(plaidList);
 
   return (
     <>
@@ -501,18 +612,61 @@ export function DashboardPage() {
         title="Overview"
         actions={
           <>
-            <Link to={`/s/${spaceId}/setup`} className="btn btn-secondary">
-              Edit setup
+            <Link to={`/u/${userId}/review`} className="btn btn-secondary">
+              Review
             </Link>
-            <Link to={`/s/${spaceId}/transactions`} className="btn btn-primary">
-              Review transactions
+            <Link to={`/u/${userId}/transactions`} className="btn btn-primary">
+              All transactions
             </Link>
           </>
         }
       />
 
+      {showConnectBanner ? (
+        <Notice kind="ok" title="Connect your bank.">
+          You can link a bank account to import transactions.{" "}
+          <Link to={`/u/${userId}/onboarding`} className="link-small">
+            Connect your bank
+          </Link>
+          {" · "}
+          <button type="button" className="link-small" onClick={dismissBanner}>
+            Dismiss
+          </button>
+        </Notice>
+      ) : null}
+      {d && d.includes_pending ? (
+        <Notice kind="ok" title="Pending.">
+          Includes pending transactions.
+        </Notice>
+      ) : null}
+      {d && d.needs_review_count > 0 ? (
+        <Notice title="Review needed.">
+          Needs review: {d.needs_review_count}.{" "}
+          <Link
+            to={`/u/${userId}/transactions?needs_review=1`}
+            className="link-small"
+          >
+            Review transactions
+          </Link>
+        </Notice>
+      ) : null}
+      {newestItem ? (
+        <p className="muted dashboard-sync">
+          Last checked by bank:{" "}
+          {newestItem.last_checked_at
+            ? formatTimestamp(newestItem.last_checked_at)
+            : "not yet"}
+          {" · "}
+          Last imported:{" "}
+          {newestItem.last_synced_at
+            ? formatTimestamp(newestItem.last_synced_at)
+            : "not yet"}
+        </p>
+      ) : null}
+
       {error ? <Notice>{error}</Notice> : null}
       {accounts.error ? <Notice>{accounts.error}</Notice> : null}
+      {imports.error ? <Notice>{imports.error}</Notice> : null}
 
       <div className="dashboard-frame">
         <div className="period-bar">
@@ -525,12 +679,17 @@ export function DashboardPage() {
           <div className="period-form">
             <label className="field">
               <span className="field-label">Month</span>
-              <input
-                type="month"
-                className="input"
+              <select
+                className="select"
                 value={shownMonth}
                 onChange={(event) => updateMonth(event.target.value)}
-              />
+              >
+                {monthOptions.map((value) => (
+                  <option key={value} value={value}>
+                    {formatMonthLabel(value)}
+                  </option>
+                ))}
+              </select>
             </label>
             <label className="field">
               <span className="field-label">Account</span>
@@ -563,7 +722,11 @@ export function DashboardPage() {
               </article>
               <article className="stat">
                 <p className="eyebrow">Net</p>
-                <p className={d.net < 0 ? "stat-value is-negative" : "stat-value"}>
+                <p
+                  className={
+                    d.net < 0 ? "stat-value is-negative" : "stat-value"
+                  }
+                >
                   {formatMinor(d.net)}
                 </p>
               </article>
@@ -595,7 +758,7 @@ export function DashboardPage() {
                     <CategoryBreakdown
                       category={selected}
                       month={shownMonth}
-                      spaceId={spaceId}
+                      userId={userId}
                       accountId={accountId}
                       onClose={() => setSelected(null)}
                     />
