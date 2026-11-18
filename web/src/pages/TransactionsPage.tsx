@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, api } from "../api/client";
 import { FilterPanel } from "../components/FilterPanel";
 import { Notice } from "../components/Notice";
 import { PageHead } from "../components/PageHead";
+import { TransactionDetailPane } from "../components/TransactionDetailPane";
 import { TransactionTable } from "../components/TransactionTable";
 import { useBestFitLimit } from "../hooks/useBestFitLimit";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
@@ -35,6 +36,9 @@ export function TransactionsPage() {
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [dataVersion, setDataVersion] = useState(0);
   const [newSync, setNewSync] = useState<string | null>(null);
+  const [openTransactionId, setOpenTransactionId] = useState<number | null>(
+    null,
+  );
   const lastSyncRef = useRef<string | null>(null);
 
   const accounts = useQuery(
@@ -58,6 +62,13 @@ export function TransactionsPage() {
       api.listTransactions(toApiQuery(filters, offset, limit, userId), signal),
     [filterKey, limit, userId],
   );
+
+  const openTransaction =
+    openTransactionId === null
+      ? null
+      : (pageQuery.data?.transactions.find(
+          (item) => item.id === openTransactionId,
+        ) ?? null);
 
   useEffect(() => {
     if (pageQuery.data) {
@@ -145,15 +156,18 @@ export function TransactionsPage() {
 
   function applyFilters(next: TransactionFilters) {
     setMutationError(null);
+    setOpenTransactionId(null);
     setParams(filtersToSearch(next, 0), { replace: true });
   }
 
   function clearFilters() {
     setMutationError(null);
+    setOpenTransactionId(null);
     setParams(new URLSearchParams(), { replace: true });
   }
 
   function changeOffset(next: number) {
+    setOpenTransactionId(null);
     setParams(filtersToSearch(filters, Math.max(0, next)), { replace: true });
   }
 
@@ -170,6 +184,8 @@ export function TransactionsPage() {
     );
   }
 
+  const closePane = useCallback(() => setOpenTransactionId(null), []);
+
   function handleChanged() {
     setMutationError(null);
     pageQuery.reload();
@@ -177,6 +193,7 @@ export function TransactionsPage() {
 
   function handleDeleted() {
     setMutationError(null);
+    setOpenTransactionId(null);
     if (
       pageQuery.data &&
       pageQuery.data.transactions.length === 1 &&
@@ -253,10 +270,22 @@ export function TransactionsPage() {
           onChanged={handleChanged}
           onDeleted={handleDeleted}
           onError={setMutationError}
+          onOpen={(transaction) => setOpenTransactionId(transaction.id)}
           readOnly={readOnly}
         />
       ) : pageQuery.loading ? (
         <p className="muted">Loading transactions…</p>
+      ) : null}
+      {openTransaction ? (
+        <TransactionDetailPane
+          transaction={openTransaction}
+          userId={userId}
+          accounts={accounts.data ?? []}
+          labels={labels.data ?? []}
+          readOnly={readOnly}
+          onClose={closePane}
+          onChanged={handleChanged}
+        />
       ) : null}
     </>
   );

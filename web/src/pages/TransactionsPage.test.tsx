@@ -172,7 +172,7 @@ describe("TransactionsPage", () => {
     expect(
       await screen.findByText("Pending", { selector: ".chip" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Bank sync")).toBeInTheDocument();
+    expect(screen.queryByText("Bank sync")).not.toBeInTheDocument();
     expect(screen.getByText("Set the CAD amount.")).toBeInTheDocument();
     expect(screen.getByText(/Original: -10.00 USD/)).toBeInTheDocument();
 
@@ -244,10 +244,70 @@ describe("TransactionsPage", () => {
       screen.queryByRole("button", { name: "Select" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("link", { name: "Edit" }),
+      screen.queryByRole("button", { name: "Edit" }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Delete" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("opens a transaction in a side pane instead of a new page", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/v1/accounts")) {
+          return json({ accounts: [account] });
+        }
+        if (url.includes("/api/v1/labels")) {
+          return json({ labels: [label] });
+        }
+        if (url.includes("/api/v1/transactions")) {
+          return json({
+            transactions: [transaction],
+            total_count: 1,
+            included_count: 1,
+            total_minor: -1234,
+            limit: 20,
+            offset: 0,
+          });
+        }
+        return json({ error: { code: "not_found", message: "not found" } });
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={["/u/1/transactions"]}>
+        <Routes>
+          <Route
+            path="/u/:userId/transactions"
+            element={<TransactionsPage />}
+          />
+          <Route
+            path="/u/:userId/transactions/:id/edit"
+            element={<p>Edit page</p>}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("EXAMPLE COFFEE SHOP")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open EXAMPLE COFFEE SHOP" }),
+    );
+
+    const pane = await screen.findByRole("dialog", {
+      name: /Transaction: EXAMPLE COFFEE SHOP/,
+    });
+    expect(pane).toBeInTheDocument();
+    expect(screen.getByLabelText("Payee")).toHaveValue("EXAMPLE COFFEE SHOP");
+    expect(screen.queryByText("Edit page")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(
+      screen.queryByRole("dialog", {
+        name: /Transaction: EXAMPLE COFFEE SHOP/,
+      }),
     ).not.toBeInTheDocument();
   });
 });

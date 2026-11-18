@@ -550,6 +550,14 @@ button.link-small {
   text-underline-offset: 3px;
 }
 
+.payee-button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
+
 .row-sub {
   display: block;
   max-width: 30ch;
@@ -726,6 +734,95 @@ td.empty .form-actions {
   width: 140px;
 }
 
-.dashboard-sync {
-  margin-bottom: 16px;
+/* Transaction detail pane */
+
+.pane-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(10, 18, 38, 0.45);
+}
+
+.detail-pane {
+  position: fixed;
+  inset-block: 0;
+  right: 0;
+  z-index: 41;
+  display: flex;
+  width: min(560px, 100%);
+  flex-direction: column;
+  overflow-y: auto;
+  border-left: 1px solid var(--line-strong);
+  background: var(--bg);
+  box-shadow: -12px 0 32px rgba(10, 18, 38, 0.18);
+}
+
+.pane-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.pane-title {
+  margin-top: 2px;
+  font-size: 1.1rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.pane-body {
+  padding: 14px 18px 20px;
+}
+
+.detail-pane .notice {
+  margin-bottom: 12px;
+}
+
+.detail-list {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 16px;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+
+.detail-list dt {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.detail-list dd {
+  margin: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.detail-pane .form-card {
+  max-width: none;
+  padding: 0;
+  background: transparent;
+}
+
+.detail-pane .form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
+}
+
+.detail-pane .check-field {
+  align-self: end;
+  min-height: 36px;
+  padding-block: 0;
+}
+
+.detail-pane .form-actions {
+  margin-top: 14px;
 }

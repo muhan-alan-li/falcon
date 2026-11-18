@@ -371,3 +371,9 @@
     padding: 24px 8px;
   }
 }
+
+@media (max-width: 560px) {
+  .detail-pane .form-grid {
+    grid-template-columns: 1fr;
+  }
+}

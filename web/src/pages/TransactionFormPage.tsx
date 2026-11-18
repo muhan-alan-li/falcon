@@ -88,14 +88,18 @@ interface TransactionFormProps {
   transaction: Transaction | null;
   accounts: Account[];
   labels: LabelWithCount[];
+  onDone?: () => void;
+  onSaved?: () => void;
 }
 
-function TransactionForm({
+export function TransactionForm({
   mode,
   userId,
   transaction,
   accounts,
   labels,
+  onDone,
+  onSaved,
 }: TransactionFormProps) {
   const navigate = useNavigate();
   const [accountId, setAccountId] = useState(
@@ -167,7 +171,12 @@ function TransactionForm({
           excluded,
         });
       }
-      navigate(`/u/${userId}/transactions`, { replace: true });
+      if (onDone) {
+        onSaved?.();
+        onDone();
+      } else {
+        navigate(`/u/${userId}/transactions`, { replace: true });
+      }
     } catch (cause) {
       setError(apiErrorMessage(cause));
     } finally {
@@ -186,14 +195,6 @@ function TransactionForm({
       ) : null}
 
       <form method="post" className="form-card" onSubmit={submit}>
-        {isPlaid ? (
-          <Notice kind="ok" title="Bank sync.">
-            This transaction comes from a bank sync. The account is fixed. You
-            can edit the other fields.
-            {transaction?.pending ? " This transaction is pending." : ""}
-            {transaction?.needs_review ? " This transaction needs review." : ""}
-          </Notice>
-        ) : null}
         <div className="form-grid">
           <label className="field">
             <span className="field-label">Account</span>
@@ -304,9 +305,19 @@ function TransactionForm({
           <button type="submit" className="btn btn-primary" disabled={saving}>
             {saving ? "Saving…" : "Save transaction"}
           </button>
-          <Link to={`/u/${userId}/transactions`} className="btn btn-secondary">
-            Cancel
-          </Link>
+          {onDone ? (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={onDone}
+            >
+              Cancel
+            </button>
+          ) : (
+            <Link to={`/u/${userId}/transactions`} className="btn btn-secondary">
+              Cancel
+            </Link>
+          )}
         </div>
       </form>
     </>

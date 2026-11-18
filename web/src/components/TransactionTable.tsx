@@ -1,5 +1,4 @@
 import { useEffect, useState, type RefObject } from "react";
-import { Link, useParams } from "react-router-dom";
 import { api, apiErrorMessage } from "../api/client";
 import type {
   LabelWithCount,
@@ -29,6 +28,7 @@ interface TransactionTableProps {
   onChanged: () => void;
   onDeleted: () => void;
   onError: (message: string) => void;
+  onOpen: (transaction: Transaction) => void;
   readOnly?: boolean;
 }
 
@@ -45,9 +45,9 @@ export function TransactionTable({
   onChanged,
   onDeleted,
   onError,
+  onOpen,
   readOnly = false,
 }: TransactionTableProps) {
-  const { userId } = useParams();
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [busyId, setBusyId] = useState<number | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -182,13 +182,6 @@ export function TransactionTable({
     }
   }
 
-  function sourceLabel(transaction: Transaction): string | null {
-    if (transaction.source === "plaid") {
-      return "Bank sync";
-    }
-    return null;
-  }
-
   const pageSizeOptions: PageSizeOption[] = (
     ["fit", "5", "10", "20"] as const
   ).map((mode) => ({
@@ -237,28 +230,22 @@ export function TransactionTable({
       header: "Payee",
       cellClassName: "cell-payee",
       render: (transaction) => {
-        const source = sourceLabel(transaction);
         const hasOriginal =
           transaction.original_currency !== "" &&
           transaction.original_amount_minor !== null;
         return (
           <>
             <div className="payee-line">
-              {readOnly ? (
-                <span>{transaction.payee}</span>
-              ) : (
-                <Link
-                  to={`/u/${userId ?? ""}/transactions/${transaction.id}/edit`}
-                  className="payee-link"
-                >
-                  {transaction.payee}
-                </Link>
-              )}
+              <button
+                type="button"
+                className="payee-link payee-button"
+                onClick={() => onOpen(transaction)}
+                aria-label={`Open ${transaction.payee}`}
+              >
+                {transaction.payee}
+              </button>
               {transaction.pending ? (
                 <span className="chip">Pending</span>
-              ) : null}
-              {source ? (
-                <span className="chip chip-muted">{source}</span>
               ) : null}
             </div>
             {transaction.memo ? (
@@ -380,12 +367,13 @@ export function TransactionTable({
             >
               {transaction.excluded ? "Include" : "Exclude"}
             </button>
-            <Link
-              to={`/u/${userId ?? ""}/transactions/${transaction.id}/edit`}
+            <button
+              type="button"
               className="link-small"
+              onClick={() => onOpen(transaction)}
             >
               Edit
-            </Link>
+            </button>
             <button
               type="button"
               className="link-small text-danger"
