@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { ApiError, api } from "../api/client";
-import type { CategorySpend, PlaidItemView, Transaction } from "../api/types";
+import type { CategorySpend, Transaction } from "../api/types";
 import { Notice } from "../components/Notice";
 import { PageHead } from "../components/PageHead";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
@@ -14,7 +14,6 @@ import {
   currentMonth,
   formatMonthLabel,
   formatMonthShort,
-  formatTimestamp,
   monthBounds,
   previousMonth,
 } from "../lib/period";
@@ -48,23 +47,6 @@ function sliceColor(
       ? strong
       : Math.round(strong - (index / (total - 1)) * (strong - light));
   return `color-mix(in srgb, var(--accent) ${pct}%, white)`;
-}
-
-function newestPlaidItem(items: PlaidItemView[]): PlaidItemView | null {
-  if (items.length === 0) {
-    return null;
-  }
-  const score = (item: PlaidItemView): string =>
-    item.last_checked_at ?? item.last_synced_at ?? "";
-  let best = items[0] as PlaidItemView;
-  for (const item of items.slice(1)) {
-    const a = score(item);
-    const b = score(best);
-    if (a > b || (b === "" && a !== "")) {
-      best = item;
-    }
-  }
-  return best;
 }
 
 function pieSlices(categories: CategorySpend[]): PieSlice[] {
@@ -603,8 +585,6 @@ export function DashboardPage() {
     imports.data !== null &&
     plaidList.length === 0 &&
     importList.length === 0;
-  const newestItem = newestPlaidItem(plaidList);
-
   return (
     <>
       <PageHead
@@ -634,36 +614,14 @@ export function DashboardPage() {
           </button>
         </Notice>
       ) : null}
-      {d && d.includes_pending ? (
-        <Notice kind="ok" title="Pending.">
-          Includes pending transactions.
-        </Notice>
-      ) : null}
       {d && d.needs_review_count > 0 ? (
         <Notice title="Review needed.">
           Needs review: {d.needs_review_count}.{" "}
-          <Link
-            to={`/u/${userId}/transactions?needs_review=1`}
-            className="link-small"
-          >
+          <Link to={`/u/${userId}/review`} className="link-small">
             Review transactions
           </Link>
         </Notice>
       ) : null}
-      {newestItem ? (
-        <p className="muted dashboard-sync">
-          Last checked by bank:{" "}
-          {newestItem.last_checked_at
-            ? formatTimestamp(newestItem.last_checked_at)
-            : "not yet"}
-          {" · "}
-          Last imported:{" "}
-          {newestItem.last_synced_at
-            ? formatTimestamp(newestItem.last_synced_at)
-            : "not yet"}
-        </p>
-      ) : null}
-
       {error ? <Notice>{error}</Notice> : null}
       {accounts.error ? <Notice>{accounts.error}</Notice> : null}
       {imports.error ? <Notice>{imports.error}</Notice> : null}
@@ -672,9 +630,6 @@ export function DashboardPage() {
         <div className="period-bar">
           <div>
             <p className="period-range">{formatMonthLabel(shownMonth)}</p>
-            <p className="muted">
-              {d ? `${d.days} days · ${d.transaction_count} transactions` : "…"}
-            </p>
           </div>
           <div className="period-form">
             <label className="field">
