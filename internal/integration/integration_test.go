@@ -60,7 +60,13 @@ func newFixture(t *testing.T) fixture {
 		t.Fatal(err)
 	}
 	root := http.NewServeMux()
-	root.Handle("/api/v1/", api.New(st, api.Options{DevUserEmail: testEmail}))
+	root.Handle(
+		"/api/v1/",
+		api.New(
+			st,
+			api.Options{DevUserEmail: testEmail, AllowedEmails: []string{testEmail}},
+		),
+	)
 	root.Handle("/", web.New())
 	return fixture{handler: httpx.SameOriginGuard(root), store: st, cfg: cfg}
 }
@@ -97,7 +103,11 @@ func (f fixture) importFixture(t *testing.T) importer.Result {
 	return res
 }
 
-func (f fixture) do(t *testing.T, method, target, body string, headers map[string]string) *httptest.ResponseRecorder {
+func (f fixture) do(
+	t *testing.T,
+	method, target, body string,
+	headers map[string]string,
+) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(method, target, strings.NewReader(body))
 	if body != "" {
@@ -111,7 +121,12 @@ func (f fixture) do(t *testing.T, method, target, body string, headers map[strin
 	return rec
 }
 
-func (f fixture) doUpload(t *testing.T, fields map[string]string, fileName string, data []byte) *httptest.ResponseRecorder {
+func (f fixture) doUpload(
+	t *testing.T,
+	fields map[string]string,
+	fileName string,
+	data []byte,
+) *httptest.ResponseRecorder {
 	t.Helper()
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
@@ -277,7 +292,13 @@ func TestLabelSetAndClear(t *testing.T) {
 	}
 
 	txPath := "/api/v1/transactions/" + strconv.FormatInt(txID, 10)
-	rec = f.do(t, http.MethodPatch, txPath, `{"label_id":`+strconv.FormatInt(label.ID, 10)+`}`, nil)
+	rec = f.do(
+		t,
+		http.MethodPatch,
+		txPath,
+		`{"label_id":`+strconv.FormatInt(label.ID, 10)+`}`,
+		nil,
+	)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -292,7 +313,13 @@ func TestLabelSetAndClear(t *testing.T) {
 		t.Fatalf("want label name Food, got %v", tx.LabelName)
 	}
 
-	rec = f.do(t, http.MethodGet, "/api/v1/transactions?label_id="+strconv.FormatInt(label.ID, 10), "", nil)
+	rec = f.do(
+		t,
+		http.MethodGet,
+		"/api/v1/transactions?label_id="+strconv.FormatInt(label.ID, 10),
+		"",
+		nil,
+	)
 	if got := decodeList(t, rec); got.TotalCount != 1 {
 		t.Fatalf("want 1 labelled row, got %d", got.TotalCount)
 	}
@@ -333,7 +360,8 @@ func TestFormatsEndpoint(t *testing.T) {
 	if len(out.Formats) != 2 {
 		t.Fatalf("want 2 formats, got %+v", out.Formats)
 	}
-	if out.Formats[0].ID != domain.FormatAmexCA || out.Formats[1].ID != domain.FormatWealthsimpleCA {
+	if out.Formats[0].ID != domain.FormatAmexCA ||
+		out.Formats[1].ID != domain.FormatWealthsimpleCA {
 		t.Fatalf("unexpected formats: %+v", out.Formats)
 	}
 }
@@ -354,9 +382,11 @@ func TestUploadImportThroughAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data := []byte("transaction_date,transaction_time,account_number,account_type,transaction_type,transaction_sub_type,status,payee,payee_email,amount,currency,notes\n" +
-		"2026-10-02,13:58:29,00000000,Chequing,Prepaid Card,Purchase,Completed,FAKE SHOP,,-12.34,CAD,\n" +
-		"2026-10-03,09:00:00,00000000,Chequing,Deposit,E Transfer Funding,Completed,,friend@example.com,100.00,CAD,\n")
+	data := []byte(
+		"transaction_date,transaction_time,account_number,account_type,transaction_type,transaction_sub_type,status,payee,payee_email,amount,currency,notes\n" +
+			"2026-10-02,13:58:29,00000000,Chequing,Prepaid Card,Purchase,Completed,FAKE SHOP,,-12.34,CAD,\n" +
+			"2026-10-03,09:00:00,00000000,Chequing,Deposit,E Transfer Funding,Completed,,friend@example.com,100.00,CAD,\n",
+	)
 	fields := map[string]string{
 		"account_id":   strconv.FormatInt(acct.ID, 10),
 		"period_start": "2026-10-01",
@@ -500,7 +530,8 @@ func TestWebPageStatus(t *testing.T) {
 	}
 
 	index := f.do(t, http.MethodGet, "/transactions", "", nil).Body.String()
-	assets := regexp.MustCompile(`(?:src|href)="(/assets/[^"]+)"`).FindAllStringSubmatch(index, -1)
+	assets := regexp.MustCompile(`(?:src|href)="(/assets/[^"]+)"`).
+		FindAllStringSubmatch(index, -1)
 	if len(assets) < 2 {
 		t.Fatalf("want script and style assets, got %d", len(assets))
 	}
@@ -524,7 +555,11 @@ func TestCrossOriginMutationRefused(t *testing.T) {
 		t.Fatalf("want 403, got %d: %s", rec.Code, rec.Body.String())
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/labels", strings.NewReader(`{"name":"Food"}`))
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/labels",
+		strings.NewReader(`{"name":"Food"}`),
+	)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Origin", "http://"+req.Host)
 	rec = httptest.NewRecorder()

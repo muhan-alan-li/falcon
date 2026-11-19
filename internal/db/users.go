@@ -2,7 +2,6 @@ package db
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"github.com/muhan-alan-li/falcon/internal/domain"
@@ -22,52 +21,6 @@ func (s *Store) UserByEmail(ctx context.Context, email string) (domain.User, err
 	}
 	u.Email = email
 	return u, nil
-}
-
-// EnsureUser returns the user of an email. If the email is new, EnsureUser
-// creates the user and the email.
-func (s *Store) EnsureUser(ctx context.Context, email string) (domain.User, error) {
-	email = strings.ToLower(strings.TrimSpace(email))
-	if email == "" {
-		return domain.User{}, domain.Invalid("email", "email is required")
-	}
-	u, err := s.UserByEmail(ctx, email)
-	if err == nil {
-		return u, nil
-	}
-	if !errors.Is(err, domain.ErrNotFound) {
-		return domain.User{}, err
-	}
-
-	tx, err := s.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return domain.User{}, mapErr(err)
-	}
-	defer tx.Rollback()
-	now := parseNow().Format(timeLayout)
-
-	name := email
-	if at := strings.Index(email, "@"); at > 0 {
-		name = email[:at]
-	}
-	res, err := tx.ExecContext(ctx,
-		`INSERT INTO users (name, created_at) VALUES (?, ?)`, name, now)
-	if err != nil {
-		return domain.User{}, mapErr(err)
-	}
-	userID, err := res.LastInsertId()
-	if err != nil {
-		return domain.User{}, err
-	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO user_emails (email, user_id, created_at) VALUES (?, ?, ?)`,
-		email, userID, now); err != nil {
-		return domain.User{}, mapErr(err)
-	}
-	if err := tx.Commit(); err != nil {
-		return domain.User{}, mapErr(err)
-	}
-	return domain.User{ID: userID, Name: name, Email: email}, nil
 }
 
 // GetUser returns one user by id.

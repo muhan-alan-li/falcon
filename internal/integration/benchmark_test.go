@@ -71,7 +71,10 @@ func BenchmarkListTransactions100(b *testing.B) {
 		b.Fatal(err)
 	}
 
-	handler := api.New(st, api.Options{DevUserEmail: testEmail})
+	handler := api.New(
+		st,
+		api.Options{DevUserEmail: testEmail, AllowedEmails: []string{testEmail}},
+	)
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/transactions?limit=100", nil)
 
 	b.ResetTimer()

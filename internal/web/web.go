@@ -60,7 +60,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.serveFile(w, r, cleaned) {
 		return
 	}
-	if cleaned == "/assets" || strings.HasPrefix(cleaned, "/assets/") || path.Ext(cleaned) != "" {
+	if cleaned == "/assets" || strings.HasPrefix(cleaned, "/assets/") ||
+		path.Ext(cleaned) != "" {
 		http.NotFound(w, r)
 		return
 	}
