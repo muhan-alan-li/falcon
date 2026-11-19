@@ -15,7 +15,11 @@ func TestSameOriginGuardExemptWebhook(t *testing.T) {
 	})
 	handler := httpx.SameOriginGuardExempt(next, http.MethodPost, "/api/v1/plaid/webhook")
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/plaid/webhook", strings.NewReader("{}"))
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/plaid/webhook",
+		strings.NewReader("{}"),
+	)
 	req.Header.Set("Origin", "https://other.example")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
