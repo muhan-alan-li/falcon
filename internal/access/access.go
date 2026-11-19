@@ -55,9 +55,22 @@ type Verifier struct {
 	httpClient  *http.Client
 	now         func() time.Time
 
-	mu   sync.Mutex
-	keys map[string]*rsa.PublicKey
+	mu          sync.Mutex
+	keys        map[string]*rsa.PublicKey
+	lastRefresh time.Time
+
+	// refreshMu serializes key fetches, so a burst of requests causes one
+	// fetch and not one fetch per request.
+	refreshMu sync.Mutex
 }
+
+// keyRefreshInterval is the minimum time between two key fetches. Cloudflare
+// rotates keys rarely. Without this limit, a stream of tokens with an unknown
+// key id turns every request into an outbound fetch.
+const keyRefreshInterval = 30 * time.Second
+
+// errKeyRefreshCooldown means the key set was fetched too recently.
+var errKeyRefreshCooldown = errors.New("access key refresh is in cooldown")
 
 // NewVerifier returns a verifier for one Access application.
 // teamDomain is the team domain, for example example.cloudflareaccess.com.
@@ -90,6 +103,7 @@ func (v *Verifier) Verify(raw string) (Identity, error) {
 	token, err := jwt.ParseWithClaims(raw, &claims{}, v.keyfunc,
 		jwt.WithValidMethods([]string{"RS256"}),
 		jwt.WithAudience(v.audience),
+		jwt.WithIssuer("https://"+v.teamDomain),
 		jwt.WithExpirationRequired(),
 		jwt.WithTimeFunc(v.now),
 	)
@@ -100,11 +114,18 @@ func (v *Verifier) Verify(raw string) (Identity, error) {
 	if !ok {
 		return Identity{}, errors.New("access token check failed: unexpected claims")
 	}
-	return Identity{Email: c.Email}, nil
+	// A machine identity (service token or mTLS certificate) has no email
+	// claim. This app admits people only, so the token is not valid here.
+	email := strings.TrimSpace(c.Email)
+	if email == "" {
+		return Identity{}, errors.New("access token check failed: token has no email claim")
+	}
+	return Identity{Email: email}, nil
 }
 
 // keyfunc returns the public key for the token key id. It refreshes the key
-// cache once when the key id is unknown, because Cloudflare can rotate keys.
+// cache at most once per keyRefreshInterval, because Cloudflare can rotate keys
+// and an unknown key id must not cause one fetch per request.
 func (v *Verifier) keyfunc(token *jwt.Token) (any, error) {
 	kid, _ := token.Header["kid"].(string)
 	if kid == "" {
@@ -113,7 +134,10 @@ func (v *Verifier) keyfunc(token *jwt.Token) (any, error) {
 	if key := v.lookupKey(kid); key != nil {
 		return key, nil
 	}
-	if err := v.refreshKeys(); err != nil {
+	if err := v.refreshIfStale(kid); err != nil {
+		if errors.Is(err, errKeyRefreshCooldown) {
+			return nil, fmt.Errorf("access token has unknown key id %q", kid)
+		}
 		return nil, fmt.Errorf("access key refresh failed: %w", err)
 	}
 	if key := v.lookupKey(kid); key != nil {
@@ -122,13 +146,36 @@ func (v *Verifier) keyfunc(token *jwt.Token) (any, error) {
 	return nil, fmt.Errorf("access token has unknown key id %q", kid)
 }
 
+// refreshIfStale fetches the key set when the cooldown has passed and kid is
+// still unknown. Concurrent callers share one fetch.
+func (v *Verifier) refreshIfStale(kid string) error {
+	v.refreshMu.Lock()
+	defer v.refreshMu.Unlock()
+	// A request that waited here may already see the new keys.
+	if key := v.lookupKey(kid); key != nil {
+		return nil
+	}
+	v.mu.Lock()
+	last := v.lastRefresh
+	v.mu.Unlock()
+	now := v.now()
+	if !last.IsZero() && now.Sub(last) < keyRefreshInterval {
+		return errKeyRefreshCooldown
+	}
+	// Record the attempt before the fetch, so a failing endpoint also
+	// cools down.
+	v.mu.Lock()
+	v.lastRefresh = now
+	v.mu.Unlock()
+	return v.refreshKeys()
+}
+
 func (v *Verifier) lookupKey(kid string) *rsa.PublicKey {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	return v.keys[kid]
 }
 
-// refreshKeys fetches the Cloudflare public keys and replaces the cache.
 func (v *Verifier) refreshKeys() error {
 	url := v.certBaseURL + "/cdn-cgi/access/certs"
 	resp, err := v.httpClient.Get(url)
@@ -174,7 +221,6 @@ func (v *Verifier) refreshKeys() error {
 	return nil
 }
 
-// parseRSAKey builds an RSA public key from the JWK base64url fields.
 func parseRSAKey(n, e string) (*rsa.PublicKey, error) {
 	rawN, err := base64.RawURLEncoding.DecodeString(n)
 	if err != nil {
@@ -184,10 +230,12 @@ func parseRSAKey(n, e string) (*rsa.PublicKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &rsa.PublicKey{
-		N: new(big.Int).SetBytes(rawN),
-		E: int(new(big.Int).SetBytes(rawE).Int64()),
-	}, nil
+	modulus := new(big.Int).SetBytes(rawN)
+	exponent := new(big.Int).SetBytes(rawE)
+	if modulus.BitLen() < 2048 || exponent.Int64() < 3 {
+		return nil, errors.New("access key is too weak")
+	}
+	return &rsa.PublicKey{N: modulus, E: int(exponent.Int64())}, nil
 }
 
 // Guard rejects a request without a valid Access token. When devTrustLocal is
@@ -199,7 +247,12 @@ func Guard(next http.Handler, v *Verifier, devTrustLocal bool) http.Handler {
 
 // GuardExempt is like Guard but skips access checks for requests that match the
 // exact method and path.
-func GuardExempt(next http.Handler, v *Verifier, devTrustLocal bool, method, path string) http.Handler {
+func GuardExempt(
+	next http.Handler,
+	v *Verifier,
+	devTrustLocal bool,
+	method, path string,
+) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if method != "" && path != "" && r.Method == method && r.URL.Path == path {
 			next.ServeHTTP(w, r)

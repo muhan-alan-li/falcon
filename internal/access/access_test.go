@@ -5,9 +5,11 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -103,7 +105,12 @@ func TestVerifyRejectsWrongAudience(t *testing.T) {
 func TestVerifyRejectsExpiredToken(t *testing.T) {
 	keys := newTestKeys(t, "kid-1")
 	v := newVerifier(t, keys)
-	raw := mint(t, keys, "kid-1", func(c *jwt.MapClaims) { (*c)["exp"] = time.Now().Add(-time.Hour).Unix() })
+	raw := mint(
+		t,
+		keys,
+		"kid-1",
+		func(c *jwt.MapClaims) { (*c)["exp"] = time.Now().Add(-time.Hour).Unix() },
+	)
 	if _, err := v.Verify(raw); err == nil {
 		t.Fatal("want error for expired token")
 	}
@@ -123,12 +130,16 @@ func TestVerifyRejectsTamperedToken(t *testing.T) {
 func TestVerifyRefreshesKeysOnRotation(t *testing.T) {
 	keys := newTestKeys(t, "kid-1")
 	v := newVerifier(t, keys)
+	clock := time.Now()
+	v.now = func() time.Time { return clock }
 	if _, err := v.Verify(mint(t, keys, "kid-1", nil)); err != nil {
 		t.Fatalf("Verify: %v", err)
 	}
 	// Cloudflare rotated the keys. The server serves only the new key.
 	next := newTestKeys(t, "kid-2")
 	v.certBaseURL = newCertServer(t, next)
+	// The cooldown must pass before the verifier fetches keys again.
+	clock = clock.Add(keyRefreshInterval + time.Second)
 	id, err := v.Verify(mint(t, next, "kid-2", nil))
 	if err != nil {
 		t.Fatalf("Verify after rotation: %v", err)
@@ -157,12 +168,33 @@ func TestGuard(t *testing.T) {
 		wantMail   string
 		wantWhoami bool
 	}{
-		{"valid token", mint(t, keys, "kid-1", nil), false, http.StatusOK, "someone@example.com", true},
-		{"valid token with dev flag", mint(t, keys, "kid-1", nil), true, http.StatusOK, "someone@example.com", true},
+		{
+			"valid token",
+			mint(t, keys, "kid-1", nil),
+			false,
+			http.StatusOK,
+			"someone@example.com",
+			true,
+		},
+		{
+			"valid token with dev flag",
+			mint(t, keys, "kid-1", nil),
+			true,
+			http.StatusOK,
+			"someone@example.com",
+			true,
+		},
 		{"no token", "", false, http.StatusUnauthorized, "", false},
 		{"no token with dev flag", "", true, http.StatusOK, "", false},
 		{"invalid token", "not.a.token", false, http.StatusUnauthorized, "", false},
-		{"invalid token with dev flag", "not.a.token", true, http.StatusUnauthorized, "", false},
+		{
+			"invalid token with dev flag",
+			"not.a.token",
+			true,
+			http.StatusUnauthorized,
+			"",
+			false,
+		},
 	}
 
 	for _, tc := range tests {
@@ -175,13 +207,23 @@ func TestGuard(t *testing.T) {
 			rec := httptest.NewRecorder()
 			guard.ServeHTTP(rec, req)
 			if rec.Code != tc.wantCode {
-				t.Fatalf("status = %d, want %d, body %s", rec.Code, tc.wantCode, rec.Body.String())
+				t.Fatalf(
+					"status = %d, want %d, body %s",
+					rec.Code,
+					tc.wantCode,
+					rec.Body.String(),
+				)
 			}
 			if tc.wantCode != http.StatusOK {
 				return
 			}
 			if tc.wantWhoami && (!sawIdentity || seen.Email != tc.wantMail) {
-				t.Fatalf("identity = %+v (present %v), want email %q", seen, sawIdentity, tc.wantMail)
+				t.Fatalf(
+					"identity = %+v (present %v), want email %q",
+					seen,
+					sawIdentity,
+					tc.wantMail,
+				)
 			}
 			if !tc.wantWhoami && sawIdentity {
 				t.Fatalf("want no identity in the context, got %+v", seen)
@@ -234,7 +276,13 @@ func TestGuardExemptWebhook(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	handler := GuardExempt(next, NewVerifier("team.example.com", "aud"), false, http.MethodPost, "/api/v1/plaid/webhook")
+	handler := GuardExempt(
+		next,
+		NewVerifier("team.example.com", "aud"),
+		false,
+		http.MethodPost,
+		"/api/v1/plaid/webhook",
+	)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/plaid/webhook", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -247,5 +295,85 @@ func TestGuardExemptWebhook(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("other route want 401 got %d", rec.Code)
+	}
+}
+
+// TestVerifyRejectsTokenWithoutEmail proves a service token or mTLS identity
+// cannot pass as a person. Both carry a common name and no email claim.
+func TestVerifyRejectsTokenWithoutEmail(t *testing.T) {
+	keys := newTestKeys(t, "kid-1")
+	v := newVerifier(t, keys)
+	raw := mint(t, keys, "kid-1", func(c *jwt.MapClaims) {
+		delete(*c, "email")
+		(*c)["common_name"] = "service-token-client-id"
+	})
+	if _, err := v.Verify(raw); err == nil {
+		t.Fatal("want error for a token without an email claim")
+	}
+}
+
+// TestVerifyRejectsBlankEmail proves a whitespace email is not a person.
+func TestVerifyRejectsBlankEmail(t *testing.T) {
+	keys := newTestKeys(t, "kid-1")
+	v := newVerifier(t, keys)
+	raw := mint(t, keys, "kid-1", func(c *jwt.MapClaims) { (*c)["email"] = "   " })
+	if _, err := v.Verify(raw); err == nil {
+		t.Fatal("want error for a blank email claim")
+	}
+}
+
+// TestVerifyUnknownKeyFetchIsRateLimited proves that a stream of tokens with an
+// unknown key id does not cause one key fetch per token.
+func TestVerifyUnknownKeyFetchIsRateLimited(t *testing.T) {
+	keys := newTestKeys(t, "kid-1")
+	var fetches int
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		fetches++
+		mu.Unlock()
+		_, _ = w.Write(keys.jwkDoc)
+	}))
+	t.Cleanup(srv.Close)
+	v := NewVerifier("example.cloudflareaccess.com", "test-aud")
+	v.certBaseURL = srv.URL
+
+	unknown := mint(t, keys, "kid-unknown", nil)
+	for i := 0; i < 20; i++ {
+		if _, err := v.Verify(unknown); err == nil {
+			t.Fatal("want an error for an unknown key id")
+		}
+	}
+	mu.Lock()
+	got := fetches
+	mu.Unlock()
+	if got != 1 {
+		t.Fatalf("key fetches = %d, want 1", got)
+	}
+}
+
+// TestVerifyRejectsWrongIssuer proves that a token from another Access team
+// does not pass, even with the right audience and signature.
+func TestVerifyRejectsWrongIssuer(t *testing.T) {
+	keys := newTestKeys(t, "kid-1")
+	v := newVerifier(t, keys)
+	raw := mint(t, keys, "kid-1", func(c *jwt.MapClaims) {
+		(*c)["iss"] = "https://other.cloudflareaccess.com"
+	})
+	if _, err := v.Verify(raw); err == nil {
+		t.Fatal("want an error for a foreign issuer")
+	}
+}
+
+// TestParseRSAKeyRejectsWeakKey proves that a small key is not usable.
+func TestParseRSAKeyRejectsWeakKey(t *testing.T) {
+	priv, err := rsa.GenerateKey(rand.Reader, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := base64.RawURLEncoding.EncodeToString(priv.N.Bytes())
+	e := base64.RawURLEncoding.EncodeToString(big.NewInt(int64(priv.E)).Bytes())
+	if _, err := parseRSAKey(n, e); err == nil {
+		t.Fatal("want an error for a 1024-bit key")
 	}
 }

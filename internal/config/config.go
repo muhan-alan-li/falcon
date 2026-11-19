@@ -17,6 +17,7 @@ const (
 	DefaultPlaidMaxItems     = 2
 )
 
+// Config holds the runtime settings of the server.
 type Config struct {
 	DataDir string
 	Addr    string
@@ -24,6 +25,11 @@ type Config struct {
 	// Cloudflare Access. Both values must be set to enable the token guard.
 	AccessTeamDomain string
 	AccessAudience   string
+
+	// AllowedEmails limits the app to these verified emails. The value comes
+	// from BUDGET_ALLOWED_EMAILS as a comma-separated list. An empty list
+	// admits nobody, so the server refuses to start without one.
+	AllowedEmails []string
 
 	// DevTrustLocal lets a request with no Access token pass. Development only.
 	DevTrustLocal bool
@@ -51,6 +57,7 @@ func Load() Config {
 		Addr:             envOr("BUDGET_ADDR", DefaultAddr),
 		AccessTeamDomain: os.Getenv("BUDGET_ACCESS_TEAM_DOMAIN"),
 		AccessAudience:   os.Getenv("BUDGET_ACCESS_AUDIENCE"),
+		AllowedEmails:    ParseEmails(os.Getenv("BUDGET_ALLOWED_EMAILS")),
 		DevTrustLocal:    envBool("BUDGET_DEV_TRUST_LOCAL"),
 		DevUserEmail:     os.Getenv("BUDGET_DEV_USER"),
 
@@ -90,6 +97,26 @@ func plaidSyncInterval() time.Duration {
 	return d
 }
 
+// ParseEmails normalizes a comma-separated email list. It trims spaces,
+// lowercases each address, drops empty parts, and removes duplicates.
+// The order of first appearance is kept.
+func ParseEmails(raw string) []string {
+	out := []string{}
+	seen := map[string]struct{}{}
+	for _, part := range strings.Split(raw, ",") {
+		email := strings.ToLower(strings.TrimSpace(part))
+		if email == "" {
+			continue
+		}
+		if _, dup := seen[email]; dup {
+			continue
+		}
+		seen[email] = struct{}{}
+		out = append(out, email)
+	}
+	return out
+}
+
 func envOr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -109,7 +136,7 @@ func (c Config) BackupsDir() string { return filepath.Join(c.DataDir, "backups")
 // EnsureDirs creates the data directory tree.
 func (c Config) EnsureDirs() error {
 	for _, dir := range []string{c.DataDir, c.ImportsDir(), c.BackupsDir()} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
 	}
