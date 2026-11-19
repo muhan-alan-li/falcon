@@ -6,6 +6,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/muhan-alan-li/falcon/internal/db"
 	"github.com/muhan-alan-li/falcon/internal/domain"
 	"github.com/muhan-alan-li/falcon/internal/plaid"
 )
@@ -18,21 +19,24 @@ var backoffs = []time.Duration{
 	6 * time.Hour,
 }
 
-// Worker runs Plaid sync jobs.
+// Worker runs Plaid sync jobs. The job queue and the Plaid calls are separate
+// dependencies: the store owns the queue, the service owns the sync.
 type Worker struct {
 	Service  *plaid.Service
+	Store    *db.Store
 	interval time.Duration
 	wake     chan struct{}
 	logf     func(string, ...any)
 }
 
 // NewWorker creates a sync worker.
-func NewWorker(service *plaid.Service, interval time.Duration) *Worker {
+func NewWorker(service *plaid.Service, store *db.Store, interval time.Duration) *Worker {
 	if interval <= 0 {
 		interval = 10 * time.Second
 	}
 	return &Worker{
 		Service:  service,
+		Store:    store,
 		interval: interval,
 		wake:     make(chan struct{}, 1),
 		logf:     log.Printf,
@@ -52,13 +56,13 @@ func (w *Worker) Wake() {
 
 // Run processes sync jobs until the context is done.
 func (w *Worker) Run(ctx context.Context) {
-	if w == nil || w.Service == nil || w.Service.Store == nil {
+	if w == nil || w.Service == nil || w.Store == nil {
 		return
 	}
-	if err := w.Service.Store.MarkRunningPlaidJobsFailed(ctx); err != nil && w.logf != nil {
+	if err := w.Store.MarkRunningPlaidJobsFailed(ctx); err != nil && w.logf != nil {
 		w.logf("plaid startup: mark running jobs failed: %v", err)
 	}
-	if _, err := w.Service.Store.QueueStalePlaidItems(ctx); err != nil && w.logf != nil {
+	if _, err := w.Store.QueueStalePlaidItems(ctx); err != nil && w.logf != nil {
 		w.logf("plaid startup: queue stale items: %v", err)
 	}
 
@@ -83,7 +87,7 @@ func (w *Worker) drain(ctx context.Context) {
 			return
 		default:
 		}
-		job, err := w.Service.Store.ClaimPlaidJob(ctx)
+		job, err := w.Store.ClaimPlaidJob(ctx)
 		if err != nil {
 			if errors.Is(err, domain.ErrNotFound) {
 				return
@@ -100,7 +104,8 @@ func (w *Worker) drain(ctx context.Context) {
 func (w *Worker) runJob(ctx context.Context, job domain.PlaidSyncJob) {
 	added, modified, removed, skipped, err := w.Service.SyncItem(ctx, job.ItemID)
 	if err == nil {
-		if ferr := w.Service.Store.FinishPlaidJob(ctx, job.ID, added, modified, removed, skipped, ""); ferr != nil && w.logf != nil {
+		if ferr := w.Store.FinishPlaidJob(ctx, job.ID, added, modified, removed, skipped, ""); ferr != nil &&
+			w.logf != nil {
 			w.logf("plaid worker: finish job %d: %v", job.ID, ferr)
 		}
 		return
@@ -109,16 +114,19 @@ func (w *Worker) runJob(ctx context.Context, job domain.PlaidSyncJob) {
 	lastError := err.Error()
 	if plaid.IsRetryableSyncError(err) && !plaid.IsNoRetrySyncError(err) {
 		retryAfter := time.Now().UTC().Add(backoffForAttempt(job.Attempts))
-		if ferr := w.Service.Store.FailPlaidJob(ctx, job.ID, lastError, retryAfter); ferr != nil && w.logf != nil {
+		if ferr := w.Store.FailPlaidJob(ctx, job.ID, lastError, retryAfter); ferr != nil &&
+			w.logf != nil {
 			w.logf("plaid worker: fail job %d: %v", job.ID, ferr)
 		}
-		if _, qerr := w.Service.Store.QueuePlaidJob(ctx, job.ItemID, retryAfter, false); qerr != nil && w.logf != nil {
+		if _, qerr := w.Store.QueuePlaidJob(ctx, job.ItemID, retryAfter, false); qerr != nil &&
+			w.logf != nil {
 			w.logf("plaid worker: queue retry for item %d: %v", job.ItemID, qerr)
 		}
 		return
 	}
 
-	if ferr := w.Service.Store.FailPlaidJob(ctx, job.ID, lastError, time.Time{}); ferr != nil && w.logf != nil {
+	if ferr := w.Store.FailPlaidJob(ctx, job.ID, lastError, time.Time{}); ferr != nil &&
+		w.logf != nil {
 		w.logf("plaid worker: fail job %d: %v", job.ID, ferr)
 	}
 }

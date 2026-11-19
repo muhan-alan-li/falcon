@@ -27,44 +27,77 @@ type fakeClient struct {
 	syncTx   func(context.Context, string, string, int, bool) (plaid.SyncResponse, error)
 }
 
-func (f *fakeClient) CreateLinkToken(ctx context.Context, req plaid.LinkTokenRequest) (plaid.LinkTokenResponse, error) {
-	return plaid.LinkTokenResponse{LinkToken: "link", Expiration: time.Now().Add(time.Hour)}, nil
+func (f *fakeClient) CreateLinkToken(
+	ctx context.Context,
+	req plaid.LinkTokenRequest,
+) (plaid.LinkTokenResponse, error) {
+	return plaid.LinkTokenResponse{
+		LinkToken:  "link",
+		Expiration: time.Now().Add(time.Hour),
+	}, nil
 }
-func (f *fakeClient) ExchangePublicToken(ctx context.Context, publicToken string) (plaid.ExchangeResponse, error) {
+
+func (f *fakeClient) ExchangePublicToken(
+	ctx context.Context,
+	publicToken string,
+) (plaid.ExchangeResponse, error) {
 	if f.exchange != nil {
 		return f.exchange(ctx, publicToken)
 	}
 	return plaid.ExchangeResponse{}, errors.New("not implemented")
 }
+
 func (f *fakeClient) GetItem(ctx context.Context, accessToken string) (plaid.ItemResponse, error) {
 	if f.getItem != nil {
 		return f.getItem(ctx, accessToken)
 	}
 	return plaid.ItemResponse{Item: plaid.Item{ItemID: "item-1", InstitutionID: "ins_1"}}, nil
 }
-func (f *fakeClient) GetInstitution(ctx context.Context, institutionID string) (plaid.Institution, error) {
+
+func (f *fakeClient) GetInstitution(
+	ctx context.Context,
+	institutionID string,
+) (plaid.Institution, error) {
 	if f.getInst != nil {
 		return f.getInst(ctx, institutionID)
 	}
 	return plaid.Institution{InstitutionID: institutionID, Name: "Test Bank"}, nil
 }
-func (f *fakeClient) GetAccounts(ctx context.Context, accessToken string) ([]plaid.BankAccount, error) {
+
+func (f *fakeClient) GetAccounts(
+	ctx context.Context,
+	accessToken string,
+) ([]plaid.BankAccount, error) {
 	if f.getAccts != nil {
 		return f.getAccts(ctx, accessToken)
 	}
 	return nil, nil
 }
-func (f *fakeClient) SyncTransactions(ctx context.Context, accessToken, cursor string, count int, includeOriginalDescription bool) (plaid.SyncResponse, error) {
+
+func (f *fakeClient) SyncTransactions(
+	ctx context.Context,
+	accessToken, cursor string,
+	count int,
+	includeOriginalDescription bool,
+) (plaid.SyncResponse, error) {
 	if f.syncTx != nil {
 		return f.syncTx(ctx, accessToken, cursor, count, includeOriginalDescription)
 	}
 	return plaid.SyncResponse{NextCursor: "next", HasMore: false}, nil
 }
 func (f *fakeClient) RemoveItem(ctx context.Context, accessToken string) error { return nil }
-func (f *fakeClient) CreateUpdateLinkToken(ctx context.Context, accessToken string) (plaid.LinkTokenResponse, error) {
+
+func (f *fakeClient) CreateUpdateLinkToken(
+	ctx context.Context,
+	accessToken string,
+) (plaid.LinkTokenResponse, error) {
 	return plaid.LinkTokenResponse{LinkToken: "u", Expiration: time.Now().Add(time.Hour)}, nil
 }
-func (f *fakeClient) GetWebhookVerificationKey(ctx context.Context, keyID string) (ecdsa.PublicKey, error) {
+
+func (f *fakeClient) GetWebhookVerificationKey(
+	ctx context.Context,
+	keyID string,
+) (ecdsa.PublicKey, error) {
 	return ecdsa.PublicKey{}, errors.New("not implemented")
 }
 
@@ -105,10 +138,21 @@ func TestWorkerRetriesMutationError(t *testing.T) {
 			return plaid.ExchangeResponse{AccessToken: "access", ItemID: "item-w"}, nil
 		},
 		getAccts: func(ctx context.Context, accessToken string) ([]plaid.BankAccount, error) {
-			return []plaid.BankAccount{{AccountID: "pa1", Name: "Checking", Type: "depository", Subtype: "checking", Balances: plaid.AccountBalances{ISOCurrencyCode: "CAD"}}}, nil
+			return []plaid.BankAccount{
+				{
+					AccountID: "pa1",
+					Name:      "Checking",
+					Type:      "depository",
+					Subtype:   "checking",
+					Balances:  plaid.AccountBalances{ISOCurrencyCode: "CAD"},
+				},
+			}, nil
 		},
 		syncTx: func(ctx context.Context, accessToken, cursor string, count int, includeOriginalDescription bool) (plaid.SyncResponse, error) {
-			return plaid.SyncResponse{}, &plaid.PlaidError{ErrorCode: "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION", ErrorMessage: "mutation"}
+			return plaid.SyncResponse{}, &plaid.PlaidError{
+				ErrorCode:    "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION",
+				ErrorMessage: "mutation",
+			}
 		},
 	}
 	svc, err := plaid.NewService(st, testConfig())
@@ -128,9 +172,14 @@ func TestWorkerRetriesMutationError(t *testing.T) {
 	}
 
 	// Make queued job due now.
-	_, _ = st.DB.ExecContext(ctx, `UPDATE plaid_sync_jobs SET run_after = ? WHERE item_id = ?`, time.Now().UTC().Add(-time.Minute).Format(time.RFC3339), item.ID)
+	_, _ = st.DB.ExecContext(
+		ctx,
+		`UPDATE plaid_sync_jobs SET run_after = ? WHERE item_id = ?`,
+		time.Now().UTC().Add(-time.Minute).Format(time.RFC3339),
+		item.ID,
+	)
 
-	w := NewWorker(svc, 10*time.Millisecond)
+	w := NewWorker(svc, st, 10*time.Millisecond)
 	w.logf = func(string, ...any) {}
 	w.drain(ctx)
 
@@ -143,6 +192,10 @@ func TestWorkerRetriesMutationError(t *testing.T) {
 		t.Fatal(err)
 	}
 	if failedCount == 0 || queuedCount == 0 {
-		t.Fatalf("expected failed and queued retry jobs, failed=%d queued=%d", failedCount, queuedCount)
+		t.Fatalf(
+			"expected failed and queued retry jobs, failed=%d queued=%d",
+			failedCount,
+			queuedCount,
+		)
 	}
 }

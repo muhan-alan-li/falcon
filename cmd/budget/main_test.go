@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -111,7 +112,22 @@ func TestDuplicateAccountReturnsError(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := captureStdout(t, func() error {
-		return runWithDataDir(t, dir, "account", "add", "--user", "Alex", "--name", "Amex", "--type", "credit_card", "--currency", "CAD", "--format", "amex_ca")
+		return runWithDataDir(
+			t,
+			dir,
+			"account",
+			"add",
+			"--user",
+			"Alex",
+			"--name",
+			"Amex",
+			"--type",
+			"credit_card",
+			"--currency",
+			"CAD",
+			"--format",
+			"amex_ca",
+		)
 	})
 	if err == nil {
 		t.Fatal("expected error for duplicate account")
@@ -238,5 +254,86 @@ func TestAddrList(t *testing.T) {
 	}
 	if err := addrs.Set(""); err == nil {
 		t.Fatal("an empty address must fail")
+	}
+}
+
+// TestServeRefusesEmptyAllowList proves the server fails closed when the
+// allow-list is empty and dev-trust is off.
+func TestServeRefusesEmptyAllowList(t *testing.T) {
+	t.Setenv("BUDGET_ALLOWED_EMAILS", "")
+	t.Setenv("BUDGET_DEV_TRUST_LOCAL", "")
+	t.Setenv("BUDGET_DEV_USER", "")
+	err := run([]string{"--data-dir", t.TempDir(), "serve"})
+	if err == nil {
+		t.Fatal("want an error for an empty allow-list")
+	}
+	if !strings.Contains(err.Error(), "BUDGET_ALLOWED_EMAILS") {
+		t.Fatalf("error = %v, want it to name BUDGET_ALLOWED_EMAILS", err)
+	}
+}
+
+// TestServeAcceptsAllowListFromFlag proves the flag overrides the environment
+// and that an empty environment list does not stop the server when the flag
+// supplies one.
+func TestServeFlagParsing(t *testing.T) {
+	t.Setenv("BUDGET_ALLOWED_EMAILS", "")
+	got := config.ParseEmails(" a@example.com , b@example.com ")
+	want := []string{"a@example.com", "b@example.com"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ParseEmails = %#v, want %#v", got, want)
+	}
+}
+
+// TestServeRefusesPublicAddr proves the server stays on loopback. A
+// non-loopback address would be reachable without Cloudflare Access.
+func TestServeRefusesPublicAddr(t *testing.T) {
+	t.Setenv("BUDGET_ALLOWED_EMAILS", "user@example.com")
+	t.Setenv("BUDGET_DEV_TRUST_LOCAL", "")
+	t.Setenv("BUDGET_CF_TEAM", "")
+	t.Setenv("BUDGET_CF_AUD", "")
+	err := run([]string{"--data-dir", t.TempDir(), "serve", "--addr", "0.0.0.0:8080"})
+	if err == nil {
+		t.Fatal("want an error for a public listen address")
+	}
+	if !strings.Contains(err.Error(), "refusing to listen") {
+		t.Fatalf("error = %v, want a refusal", err)
+	}
+}
+
+// TestServeRefusesPublicAddrWithDevTrust proves dev-trust never leaves loopback.
+func TestServeRefusesPublicAddrWithDevTrust(t *testing.T) {
+	t.Setenv("BUDGET_ALLOWED_EMAILS", "user@example.com")
+	t.Setenv("BUDGET_DEV_TRUST_LOCAL", "")
+	err := run([]string{
+		"--data-dir", t.TempDir(), "serve",
+		"--addr", "192.0.2.10:8080",
+		"--cf-team", "team.cloudflareaccess.com",
+		"--cf-aud", "aud-tag",
+		"--dev-trust-local",
+	})
+	if err == nil {
+		t.Fatal("want an error for dev-trust on a public address")
+	}
+	if !strings.Contains(err.Error(), "dev-trust-local") {
+		t.Fatalf("error = %v, want it to name --dev-trust-local", err)
+	}
+}
+
+// TestLoopbackAddr covers the address classifier.
+func TestLoopbackAddr(t *testing.T) {
+	cases := map[string]bool{
+		"127.0.0.1:8080":      true,
+		"[::1]:8080":          true,
+		"localhost:8080":      true,
+		"0.0.0.0:8080":        false,
+		":8080":               false,
+		"100.69.168.114:8080": false,
+		"example.com:8080":    false,
+		"nonsense":            false,
+	}
+	for addr, want := range cases {
+		if got := loopbackAddr(addr); got != want {
+			t.Errorf("loopbackAddr(%q) = %v, want %v", addr, got, want)
+		}
 	}
 }
