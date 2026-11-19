@@ -38,3 +38,21 @@ Use `<tag>: <description>`.
 Tags: `fix`, `task`, `feat`, `chore`.
 
 Example: `feat: add a Plaid item limit`.
+
+## Do not break these
+
+- Three checks gate every request: the Access token, `BUDGET_ALLOWED_EMAILS`,
+  and a row in `user_emails`. No handler runs before all three pass. A request
+  never creates a user.
+- Reads are shared. Writes are private. Never relax a write check.
+- One listener, on loopback. `serve` refuses a non-loopback address.
+- New SQL goes in a new file in `db/migrations/`. Never edit an applied file.
+- Data files are `0600`. The data directory is `0700`.
+- Before you report a change is complete, run `make fmt-check`, `go vet
+  ./...`, `go test ./...`, `npm test`, and `make deploy`.
+- Run `make fmt` after you edit code. Do not hand-format.
+- A doc comment sits on the line above its declaration, with no blank line
+  between. A comment states a reason, an invariant, or a trade-off. Delete a
+  comment that repeats the code.
+
+Detail is in `docs/architecture.md`.

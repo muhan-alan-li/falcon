@@ -1,55 +1,35 @@
 # Deployment
 
-This doc describes the Cloudflare Tunnel setup. The app uses users and per-user data.
-The API contract is in `docs/api.md`.
+The app runs on a home server behind a Cloudflare Tunnel. Access is the one
+entry point. The build is in `architecture.md`. The API is in `api.md`.
 
-## How it works
+## Shape
 
 ```text
 Browser ── HTTPS ──> Cloudflare (<HOST>)
                      │  Access policy: Google sign-in + allow-list
-                     │  tunnel, outbound from home
                      v
-                 cloudflared (home server)
-                     │  http, localhost only, with signed token
+                 cloudflared (home server, outbound)
+                     │  http, loopback only
                      v
                  budget serve --addr 127.0.0.1:8080
 ```
 
-- No router port forwarding. `cloudflared` connects out to Cloudflare.
-- Cloudflare checks the Google sign-in against the allow-list. Cloudflare
-  adds a signed token to every request that passes.
-- The Go server verifies the token. A request without a valid token returns
-  HTTP 401. The Plaid webhook is the only exception. See the version 0.2
-  section below.
-- The `budget` CLI commands read the database directly. They need no token.
+The server has one listener, on loopback. `serve` refuses any other address,
+unless the access guard is on. No device on the local network reaches the app.
+Every request arrives through the tunnel, so every request meets the Access
+policy. The `budget` CLI commands read the database directly and need no token.
 
-## Requirements
+## Install
 
-- A domain on Cloudflare.
-- `cloudflared` on the home server. Install it from
-  <https://developers.cloudflare.com/cloudflare/one/connections/connect-networks/downloads/>.
-- The Zero Trust free plan. It covers up to 50 users.
+1. Install `cloudflared`
+   (<https://developers.cloudflare.com/cloudflare/one/connections/connect-networks/downloads/>),
+   then create the tunnel and the DNS route. Follow
+   <https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/>.
+   Copy `deploy/cloudflared/config.example.yml` to `~/.cloudflared/config.yml`
+   and replace `<TUNNEL-ID>` and `<HOST>`.
 
-## Steps
-
-1. Log in and create the tunnel:
-
-   ```sh
-   cloudflared tunnel login
-   cloudflared tunnel create budget
-   ```
-
-2. Copy `deploy/cloudflared/config.example.yml` to
-   `~/.cloudflared/config.yml`. Replace `<TUNNEL-ID>` and the hostname.
-
-3. Route the hostname through the tunnel:
-
-   ```sh
-   cloudflared tunnel route dns budget <HOST>
-   ```
-
-4. Install the units as user services:
+2. Install the two units:
 
    ```sh
    mkdir -p ~/.config/systemd/user
@@ -58,123 +38,91 @@ Browser ── HTTPS ──> Cloudflare (<HOST>)
    systemctl --user enable --now budget-cloudflared
    ```
 
-5. Create `~/budget/.env` with the Cloudflare Access values:
+3. Write the seed file and apply it:
+
+   ```sh
+   cp db/seeds/local.example.sql db/seeds/local.sql   # real names and emails
+   make seed
+   ```
+
+4. Connect Google as the identity provider and create a self-hosted Access
+   application for `<HOST>`. Follow
+   <https://developers.cloudflare.com/cloudflare-one/identity/idp-integration/google/>
+   and
+   <https://developers.cloudflare.com/cloudflare-one/applications/configure-apps/self-hosted-apps/>.
+   Turn on Apply instant authentication, so a visitor goes straight to the
+   Google sign-in. Google warns that any Gmail address passes its sign-in when
+   the audience type is External. That is expected. The Access policy decides
+   who reaches the app.
+
+5. Create `~/budget/.env`, mode 600:
 
    ```text
    BUDGET_ACCESS_TEAM_DOMAIN=<TEAM>.cloudflareaccess.com
    BUDGET_ACCESS_AUDIENCE=<APPLICATION-AUD-TAG>
+   BUDGET_ALLOWED_EMAILS=<email-1>,<email-2>,<email-3>,<email-4>
    ```
 
-   The file is machine-specific and git does not track it. Uncomment
-   `EnvironmentFile=%h/budget/.env` in `budget.service`. Skip this step
-   until you have the audience tag from step 7.
+   `BUDGET_ALLOWED_EMAILS` holds every address in the seed file. The reasons are
+   in the README. The server refuses to start when the list is empty, unless
+   `--dev-trust-local` is set.
 
-6. Connect Google as the identity provider. Three parts:
-
-   **Part A: find the team name.**
-
-   1. Open the Cloudflare dashboard, then Zero Trust. If a setup screen
-      appears, enter a team name and choose the free plan.
-   2. Open Settings, then Team name and domain. Write down the team name.
-      The URLs below use `<TEAM>` as the example team name.
-
-   **Part B: create the Google OAuth client.**
-
-   Do this once with your own Google account. Family members do nothing
-   here.
-
-   1. Open <https://console.cloud.google.com> and sign in.
-   2. Open the project menu at the top. Select New Project. Enter the
-      name `budget-app`. Select Create.
-   3. Go to APIs and Services, then OAuth consent screen.
-   4. Select Get started. Enter the app name `Budget` and your email as
-      the user support email. Select External as the audience type. Enter
-      your email as the contact email. Agree to the user data policy.
-      Select Create.
-   5. On the OAuth overview page, select Create OAuth client.
-   6. Select Web application as the type. Enter the name `Budget`.
-   7. Under Authorized JavaScript origins, add
-      `https://<TEAM>.cloudflareaccess.com`, with your team name.
-   8. Under Authorized redirect URIs, add
-      `https://<TEAM>.cloudflareaccess.com/cdn-cgi/access/callback`, with
-      your team name.
-   9. Select Create. Copy the client ID and the client secret.
-
-   Google warns that any Gmail address can pass its sign-in when the
-   audience type is External. That is expected. The Access policy in the
-   next part decides who reaches the app.
-
-   **Part C: connect Google in Cloudflare.**
-
-   1. Open Zero Trust > Integrations > Identity providers.
-   2. Select Add new identity provider, then Google.
-   3. Paste the client ID into the App ID field. Paste the client secret
-      into the Client secret field. Select Save.
-   4. Select Test on the Google entry. A Google sign-in window opens.
-      A successful sign-in confirms the connection.
-
-7. Create an Access application under Zero Trust > Access controls >
-   Applications. Make a self-hosted application for `<HOST>`.
-   The policy allows the Google email addresses of the two users. Copy the
-   real addresses from `db/seeds/local.sql`: the first two map to Alex, and
-   the last one maps to Sam. Copy the application audience tag (AUD) into
-   `BUDGET_ACCESS_AUDIENCE` in `~/budget/.env`.
-
-8. In the application Authentication settings, select only Google as the
-   identity provider and turn on Apply instant authentication. Family
-   members then go straight from the site to the Google sign-in, with no
-   Cloudflare login page in between. The team-wide One-time PIN method can
-   stay on; it never appears for this application.
-
-9. Reload and restart the services:
+6. Start the service, then run the checks:
 
    ```sh
-   systemctl --user daemon-reload
    systemctl --user restart budget
    ```
 
-## Flags and environment
+## Settings
 
 | Flag | Environment | Meaning |
 | --- | --- | --- |
+| `--addr` | `BUDGET_ADDR` | Listen address. Default `127.0.0.1:8080`. |
+| `--data-dir` | `BUDGET_DATA_DIR` | Data directory. Default `./data`. |
 | `--cf-team` | `BUDGET_ACCESS_TEAM_DOMAIN` | Team domain. Both team and audience enable the guard. |
 | `--cf-aud` | `BUDGET_ACCESS_AUDIENCE` | Application audience tag (AUD). |
-| `--dev-trust-local` | `BUDGET_DEV_TRUST_LOCAL` | Let a request with no token pass. Development only. Never enable on the public service. |
+| `--allowed-emails` | `BUDGET_ALLOWED_EMAILS` | Comma-separated emails that may use the app. Empty stops the server, unless dev-trust is on. |
+| `--dev-trust-local` | `BUDGET_DEV_TRUST_LOCAL` | Let a request with no token pass. Development only. |
+| `--dev-user` | `BUDGET_DEV_USER` | The email that a request without a token acts as. Use it with `--dev-trust-local`. |
+
+## Plaid settings
+
+| Environment | Meaning |
+| --- | --- |
+| `BUDGET_PLAID_ENABLED` | `1` turns Plaid on. The default is `0`. |
+| `BUDGET_PLAID_ENV` | `production`, or `sandbox` for test work. |
+| `BUDGET_PLAID_CLIENT_ID` | Plaid client ID. |
+| `BUDGET_PLAID_SECRET` | Plaid secret. |
+| `BUDGET_PLAID_WEBHOOK_URL` | `https://<HOST>/api/v1/plaid/webhook`. |
+| `BUDGET_PLAID_REDIRECT_URI` | Set it only if OAuth is enabled. |
+| `BUDGET_PLAID_TOKEN_KEY` | Base64 of 32 bytes. It seals every access token. Generate it once with `head -c 32 /dev/urandom \| base64`. |
+| `BUDGET_PLAID_MAX_ITEMS` | Non-revoked Items per user. The default is 2. |
+| `BUDGET_PLAID_SYNC_INTERVAL` | Timer period. The default is `6h`. |
+
+Order of work:
+
+1. Add the settings with `BUDGET_PLAID_ENABLED=0`.
+2. Create a second Access application for `<HOST>` with path
+   `/api/v1/plaid/webhook` and a Bypass policy for Everyone. Keep Access on every
+   other path and method.
+3. Set `BUDGET_PLAID_ENABLED=1` and restart.
+
+Notes:
+
+- Store a copy of `BUDGET_PLAID_TOKEN_KEY` away from the database. Restore the
+  key before the database. A lost key makes every Item unusable.
+- The app sends the webhook URL in `/link/token/create`. A Dashboard webhook is
+  not necessary for Transactions.
+- To roll back, set `BUDGET_PLAID_ENABLED=0` and restart. Keep the Plaid tables.
 
 ## Checks
 
-- `curl https://<HOST>/api/v1/accounts` without a token returns
-  HTTP 401 with `{"error":{"code":"unauthorized",...}}`.
+- `curl https://<HOST>/api/v1/accounts` without a token returns HTTP 401 with
+  `{"error":{"code":"unauthorized",...}}`.
+- A signed-in email outside `BUDGET_ALLOWED_EMAILS` returns HTTP 403 with
+  `{"error":{"code":"not_allowed",...}}`.
+- A signed-in email with no row in `user_emails` returns HTTP 403 with
+  `{"error":{"code":"not_provisioned",...}}`.
+- The webhook path rejects a bad JWT. Every other route still returns HTTP 401.
+- `ss -ltnp` shows one listener, `127.0.0.1:8080`.
 - The same URL in a browser asks for the Google sign-in and then shows the app.
-- A CLI tool on the server keeps working, because it talks to the database
-  directly, not over HTTP.
-
-## Version 0.2: Plaid
-
-- Add these settings to `~/budget/.env`:
-  - `BUDGET_PLAID_ENABLED=1`
-  - `BUDGET_PLAID_ENV=production`
-  - `BUDGET_PLAID_CLIENT_ID`
-  - `BUDGET_PLAID_SECRET`
-  - `BUDGET_PLAID_WEBHOOK_URL`
-  - `BUDGET_PLAID_REDIRECT_URI`
-  - `BUDGET_PLAID_TOKEN_KEY`
-  - `BUDGET_PLAID_MAX_ITEMS=2`
-- Keep `BUDGET_PLAID_ENABLED=0` until the Cloudflare bypass works.
-- Create a second Access application for `<HOST>` with path `/api/v1/plaid/webhook`. Use a Bypass policy for Everyone.
-- Keep Access on every other path and method. The Go server also enforces POST on the webhook route.
-- The Go server verifies the Plaid JWT and body hash.
-- The app sends the webhook URL in `/link/token/create`. A Dashboard webhook is not necessary for Transactions. Set the redirect URI only if OAuth is enabled.
-- Back up the token key separately from the database. Restore the key before the database.
-- To roll back, set `BUDGET_PLAID_ENABLED=0` and restart. Keep the Plaid tables.
-- Check that the webhook path is reachable and rejects a bad JWT. Check that every other route still returns HTTP 401 without an Access token.
-
-## Local development
-
-Run the server with the dev flag and `npm run dev` in another terminal:
-
-```sh
-budget serve --dev-trust-local
-```
-
-The flag lets requests with no token pass. The public service never sets it.
