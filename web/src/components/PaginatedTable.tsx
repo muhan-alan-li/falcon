@@ -77,14 +77,20 @@ export function PaginatedTable<T>({
       <div className="table-card">
         <div className="table-wrap" ref={wrapRef}>
           <table
-            className={tableClassName ? `data-table ${tableClassName}` : "data-table"}
+            className={
+              tableClassName ? `data-table ${tableClassName}` : "data-table"
+            }
             ref={tableRef}
             aria-label={ariaLabel}
           >
             <thead>
               <tr>
                 {columns.map((column) => (
-                  <th key={column.key} scope="col" className={column.headerClassName}>
+                  <th
+                    key={column.key}
+                    scope="col"
+                    className={column.headerClassName}
+                  >
                     {column.header}
                   </th>
                 ))}

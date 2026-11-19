@@ -1,6 +1,5 @@
 export type MoneyParseResult =
-  | { ok: true; minor: number }
-  | { ok: false; error: string };
+  { ok: true; minor: number } | { ok: false; error: string };
 
 export function formatMinor(amount: number): string {
   const negative = amount < 0;
@@ -34,7 +33,10 @@ export function parseMoneyInput(value: string): MoneyParseResult {
   if (parts.length === 2) {
     const decimals = parts[1] ?? "";
     if (decimals.length > 2) {
-      return { ok: false, error: `amount "${value.trim()}" has more than two decimals` };
+      return {
+        ok: false,
+        error: `amount "${value.trim()}" has more than two decimals`,
+      };
     }
     if (decimals !== "") {
       if (!/^\d+$/.test(decimals)) {

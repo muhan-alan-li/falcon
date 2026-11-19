@@ -7,7 +7,12 @@ interface EmptyStateProps {
   inline?: boolean;
 }
 
-export function EmptyState({ title, children, actions, inline }: EmptyStateProps) {
+export function EmptyState({
+  title,
+  children,
+  actions,
+  inline,
+}: EmptyStateProps) {
   const content = (
     <>
       <div className="empty-title">{title}</div>

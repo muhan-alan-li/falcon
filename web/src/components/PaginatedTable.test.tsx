@@ -58,7 +58,9 @@ describe("PaginatedTable", () => {
       "scope",
       "col",
     );
-    expect(screen.getByRole("columnheader", { name: "Name" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", { name: "Name" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Alpha")).toBeInTheDocument();
     expect(screen.getByText("Beta")).toBeInTheDocument();
     expect(document.getElementById("row-1")).toBeInTheDocument();
@@ -106,10 +108,7 @@ describe("PaginatedTable", () => {
   it("calls onPageSizeChange when the user changes the page size", () => {
     const onPageSizeChange = vi.fn();
     render(
-      <PaginatedTable
-        {...baseProps()}
-        onPageSizeChange={onPageSizeChange}
-      />,
+      <PaginatedTable {...baseProps()} onPageSizeChange={onPageSizeChange} />,
     );
 
     fireEvent.change(screen.getByLabelText("Rows per page"), {
@@ -168,7 +167,9 @@ describe("PaginatedTable", () => {
       />,
     );
 
-    expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Next" }),
+    ).not.toBeInTheDocument();
     const next = screen.getByText("Next");
     expect(next.tagName).toBe("SPAN");
     expect(next).toHaveClass("is-disabled");
@@ -195,7 +196,9 @@ describe("PaginatedTable", () => {
       />,
     );
 
-    expect(screen.getByText("Alpha").closest("td")).toHaveClass("is-highlighted");
+    expect(screen.getByText("Alpha").closest("td")).toHaveClass(
+      "is-highlighted",
+    );
     expect(screen.getByText("Beta").closest("td")).toHaveClass("plain");
   });
 });

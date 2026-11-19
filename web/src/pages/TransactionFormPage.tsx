@@ -314,7 +314,10 @@ export function TransactionForm({
               Cancel
             </button>
           ) : (
-            <Link to={`/u/${userId}/transactions`} className="btn btn-secondary">
+            <Link
+              to={`/u/${userId}/transactions`}
+              className="btn btn-secondary"
+            >
               Cancel
             </Link>
           )}

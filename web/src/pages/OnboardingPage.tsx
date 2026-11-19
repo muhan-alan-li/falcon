@@ -8,6 +8,7 @@ import { PageHead } from "../components/PageHead";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useSession } from "../hooks/useSession";
 import { useUserId } from "../hooks/useUserId";
+import { currentDate, daysAgo } from "../lib/period";
 
 type Step = "welcome" | "link" | "review" | "sync";
 
@@ -24,19 +25,6 @@ interface OnboardingState {
   institutionName: string;
   candidates: PlaidAccountView[];
   review: Record<string, ReviewDraft>;
-}
-
-function isoDate(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function daysAgo(days: number): string {
-  const date = new Date();
-  date.setDate(date.getDate() - days);
-  return isoDate(date);
 }
 
 function defaultState(): OnboardingState {
@@ -109,7 +97,7 @@ export function OnboardingPage() {
   const [pollNonce, setPollNonce] = useState(0);
   const exchangedRef = useRef(false);
   const minDate = daysAgo(90);
-  const today = isoDate(new Date());
+  const today = currentDate();
 
   useEffect(() => {
     saveState(userId, state);

@@ -8,16 +8,7 @@ import { PageHead } from "../components/PageHead";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useSession } from "../hooks/useSession";
 import { useUserId } from "../hooks/useUserId";
-import { formatTimestamp } from "../lib/period";
-
-function daysAgo(days: number): string {
-  const date = new Date();
-  date.setDate(date.getDate() - days);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
+import { daysAgo, formatTimestamp } from "../lib/period";
 
 interface MappingDraft {
   itemId: number;

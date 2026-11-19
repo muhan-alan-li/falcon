@@ -31,6 +31,12 @@ export function currentDate(): string {
   return localDate(now);
 }
 
+export function daysAgo(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() - days);
+  return localDate(date);
+}
+
 export function currentMonth(): string {
   return currentDate().slice(0, 7);
 }

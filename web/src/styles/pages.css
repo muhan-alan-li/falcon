@@ -302,7 +302,6 @@
   justify-content: flex-start;
 }
 
-
 .pie-wrap {
   display: grid;
   grid-template-columns: minmax(180px, 260px) minmax(0, 1fr);
@@ -320,7 +319,9 @@
 
 .pie-slice {
   cursor: pointer;
-  transition: opacity 150ms ease, stroke-width 150ms ease;
+  transition:
+    opacity 150ms ease,
+    stroke-width 150ms ease;
 }
 
 .pie-slice.is-dimmed {
@@ -369,7 +370,9 @@
   text-align: left;
   text-decoration: none;
   cursor: pointer;
-  transition: background-color 150ms ease, opacity 150ms ease;
+  transition:
+    background-color 150ms ease,
+    opacity 150ms ease;
 }
 
 .pie-legend-item:hover {

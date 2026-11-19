@@ -8,9 +8,17 @@ interface PageHeadProps {
   dashboard?: boolean;
 }
 
-export function PageHead({ eyebrow, title, lede, actions, dashboard }: PageHeadProps) {
+export function PageHead({
+  eyebrow,
+  title,
+  lede,
+  actions,
+  dashboard,
+}: PageHeadProps) {
   return (
-    <section className={dashboard ? "page-head dashboard-page-head" : "page-head"}>
+    <section
+      className={dashboard ? "page-head dashboard-page-head" : "page-head"}
+    >
       <div>
         {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
         <h1 className="display">{title}</h1>
