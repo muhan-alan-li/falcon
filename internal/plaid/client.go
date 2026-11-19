@@ -28,7 +28,12 @@ type Client interface {
 	GetItem(ctx context.Context, accessToken string) (ItemResponse, error)
 	GetInstitution(ctx context.Context, institutionID string) (Institution, error)
 	GetAccounts(ctx context.Context, accessToken string) ([]BankAccount, error)
-	SyncTransactions(ctx context.Context, accessToken, cursor string, count int, includeOriginalDescription bool) (SyncResponse, error)
+	SyncTransactions(
+		ctx context.Context,
+		accessToken, cursor string,
+		count int,
+		includeOriginalDescription bool,
+	) (SyncResponse, error)
 	RemoveItem(ctx context.Context, accessToken string) error
 	CreateUpdateLinkToken(ctx context.Context, accessToken string) (LinkTokenResponse, error)
 	GetWebhookVerificationKey(ctx context.Context, keyID string) (ecdsa.PublicKey, error)
@@ -49,11 +54,19 @@ type HTTPClient struct {
 
 // NewHTTPClient returns a Plaid HTTP client for the configured environment.
 func NewHTTPClient(cfg config.Config) *HTTPClient {
-	return NewHTTPClientForBaseURL(cfg.PlaidBaseURL(), cfg.PlaidClientID, cfg.PlaidSecret, cfg.PlaidWebhookURL, cfg.PlaidRedirectURI)
+	return NewHTTPClientForBaseURL(
+		cfg.PlaidBaseURL(),
+		cfg.PlaidClientID,
+		cfg.PlaidSecret,
+		cfg.PlaidWebhookURL,
+		cfg.PlaidRedirectURI,
+	)
 }
 
 // NewHTTPClientForBaseURL returns a Plaid HTTP client for a base URL.
-func NewHTTPClientForBaseURL(baseURL, clientID, secret, webhookURL, redirectURI string) *HTTPClient {
+func NewHTTPClientForBaseURL(
+	baseURL, clientID, secret, webhookURL, redirectURI string,
+) *HTTPClient {
 	return &HTTPClient{
 		baseURL:     strings.TrimRight(baseURL, "/"),
 		clientID:    clientID,
@@ -73,7 +86,10 @@ func (c *HTTPClient) SetHTTPClient(hc *http.Client) {
 	}
 }
 
-func (c *HTTPClient) CreateLinkToken(ctx context.Context, req LinkTokenRequest) (LinkTokenResponse, error) {
+func (c *HTTPClient) CreateLinkToken(
+	ctx context.Context,
+	req LinkTokenRequest,
+) (LinkTokenResponse, error) {
 	body := LinkTokenRequest{
 		ClientName:   "Budget",
 		Products:     []string{"transactions"},
@@ -97,7 +113,10 @@ func (c *HTTPClient) CreateLinkToken(ctx context.Context, req LinkTokenRequest) 
 	return out, nil
 }
 
-func (c *HTTPClient) CreateUpdateLinkToken(ctx context.Context, accessToken string) (LinkTokenResponse, error) {
+func (c *HTTPClient) CreateUpdateLinkToken(
+	ctx context.Context,
+	accessToken string,
+) (LinkTokenResponse, error) {
 	body := map[string]any{
 		"access_token": accessToken,
 	}
@@ -111,7 +130,10 @@ func (c *HTTPClient) CreateUpdateLinkToken(ctx context.Context, accessToken stri
 	return out, nil
 }
 
-func (c *HTTPClient) ExchangePublicToken(ctx context.Context, publicToken string) (ExchangeResponse, error) {
+func (c *HTTPClient) ExchangePublicToken(
+	ctx context.Context,
+	publicToken string,
+) (ExchangeResponse, error) {
 	body := map[string]string{"public_token": publicToken}
 	var out ExchangeResponse
 	if err := c.post(ctx, "/item/public_token/exchange", body, &out); err != nil {
@@ -129,7 +151,10 @@ func (c *HTTPClient) GetItem(ctx context.Context, accessToken string) (ItemRespo
 	return out, nil
 }
 
-func (c *HTTPClient) GetInstitution(ctx context.Context, institutionID string) (Institution, error) {
+func (c *HTTPClient) GetInstitution(
+	ctx context.Context,
+	institutionID string,
+) (Institution, error) {
 	body := map[string]any{
 		"institution_id": institutionID,
 		"country_codes":  []string{"CA"},
@@ -152,7 +177,12 @@ func (c *HTTPClient) GetAccounts(ctx context.Context, accessToken string) ([]Ban
 	return out.Accounts, nil
 }
 
-func (c *HTTPClient) SyncTransactions(ctx context.Context, accessToken, cursor string, count int, includeOriginalDescription bool) (SyncResponse, error) {
+func (c *HTTPClient) SyncTransactions(
+	ctx context.Context,
+	accessToken, cursor string,
+	count int,
+	includeOriginalDescription bool,
+) (SyncResponse, error) {
 	body := map[string]any{
 		"access_token": accessToken,
 		"count":        count,
@@ -175,7 +205,10 @@ func (c *HTTPClient) RemoveItem(ctx context.Context, accessToken string) error {
 	return c.post(ctx, "/item/remove", body, &struct{}{})
 }
 
-func (c *HTTPClient) GetWebhookVerificationKey(ctx context.Context, keyID string) (ecdsa.PublicKey, error) {
+func (c *HTTPClient) GetWebhookVerificationKey(
+	ctx context.Context,
+	keyID string,
+) (ecdsa.PublicKey, error) {
 	body := map[string]string{"key_id": keyID}
 	var out struct {
 		Key struct {
@@ -223,12 +256,22 @@ func (c *HTTPClient) post(ctx context.Context, path string, body any, out any) e
 		return err
 	}
 
+	// A retry repeats the request. A 429 is safe to repeat because Plaid
+	// rejected the request before it ran. A 5xx or a network error is
+	// ambiguous, so only a read-only path may repeat it.
+	repeatable := readOnlyPath(path)
+
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
 		if err := c.limiter.Wait(ctx); err != nil {
 			return err
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+		req, err := http.NewRequestWithContext(
+			ctx,
+			http.MethodPost,
+			endpoint,
+			bytes.NewReader(payload),
+		)
 		if err != nil {
 			return err
 		}
@@ -239,7 +282,7 @@ func (c *HTTPClient) post(ctx context.Context, path string, body any, out any) e
 		resp, err := c.httpClient.Do(req)
 		if err != nil {
 			lastErr = err
-			if attempt < 2 {
+			if attempt < 2 && repeatable {
 				if d := backoffDelay(attempt, ""); d > 0 {
 					c.sleep(d)
 				}
@@ -252,7 +295,7 @@ func (c *HTTPClient) post(ctx context.Context, path string, body any, out any) e
 		resp.Body.Close()
 		if readErr != nil {
 			lastErr = readErr
-			if attempt < 2 && shouldRetryStatus(resp.StatusCode) {
+			if attempt < 2 && retryableStatus(resp.StatusCode, repeatable) {
 				c.sleep(backoffDelay(attempt, resp.Header.Get("Retry-After")))
 				continue
 			}
@@ -280,7 +323,7 @@ func (c *HTTPClient) post(ctx context.Context, path string, body any, out any) e
 			lastErr = fmt.Errorf("plaid request failed with status %d", resp.StatusCode)
 		}
 
-		if shouldRetryStatus(resp.StatusCode) && attempt < 2 {
+		if attempt < 2 && retryableStatus(resp.StatusCode, repeatable) {
 			c.sleep(backoffDelay(attempt, resp.Header.Get("Retry-After")))
 			continue
 		}
@@ -292,6 +335,29 @@ func (c *HTTPClient) post(ctx context.Context, path string, body any, out any) e
 	return errors.New("plaid request failed")
 }
 
+// retryableStatus reports whether a status allows a retry. A rate limit is
+// always retryable. A server error is retryable only for a read, because a
+// repeated write can duplicate the effect.
+func retryableStatus(status int, repeatable bool) bool {
+	return status == http.StatusTooManyRequests ||
+		(repeatable && shouldRetryStatus(status))
+}
+
+// readOnlyPath reports whether a Plaid path only reads. A repeated read cannot
+// change state.
+func readOnlyPath(path string) bool {
+	switch path {
+	case "/accounts/get", "/institutions/get_by_id", "/item/get",
+		"/transactions/sync", "/webhook_verification_key/get":
+		return true
+	}
+	return false
+}
+
+// maxRetryDelay caps a server-requested wait. Without the cap, one
+// Retry-After value can hold a request open for an hour.
+const maxRetryDelay = 10 * time.Second
+
 func shouldRetryStatus(code int) bool {
 	if code == http.StatusTooManyRequests {
 		return true
@@ -301,13 +367,14 @@ func shouldRetryStatus(code int) bool {
 
 func backoffDelay(attempt int, retryAfter string) time.Duration {
 	if retryAfter != "" {
-		if secs, err := strconv.Atoi(strings.TrimSpace(retryAfter)); err == nil && secs >= 0 {
-			return time.Duration(secs) * time.Second
+		if secs, err := strconv.Atoi(strings.TrimSpace(retryAfter)); err == nil &&
+			secs >= 0 {
+			return min(time.Duration(secs)*time.Second, maxRetryDelay)
 		}
 		if t, err := http.ParseTime(retryAfter); err == nil {
 			d := time.Until(t)
 			if d > 0 {
-				return d
+				return min(d, maxRetryDelay)
 			}
 		}
 	}

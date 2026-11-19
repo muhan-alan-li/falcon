@@ -33,55 +33,86 @@ type fakeClient struct {
 	getWebhookKey  func(context.Context, string) (ecdsa.PublicKey, error)
 }
 
-func (f *fakeClient) CreateLinkToken(ctx context.Context, req LinkTokenRequest) (LinkTokenResponse, error) {
+func (f *fakeClient) CreateLinkToken(
+	ctx context.Context,
+	req LinkTokenRequest,
+) (LinkTokenResponse, error) {
 	if f.linkToken != nil {
 		return f.linkToken(ctx, req)
 	}
 	return LinkTokenResponse{LinkToken: "link", Expiration: time.Now().Add(time.Hour)}, nil
 }
-func (f *fakeClient) ExchangePublicToken(ctx context.Context, publicToken string) (ExchangeResponse, error) {
+
+func (f *fakeClient) ExchangePublicToken(
+	ctx context.Context,
+	publicToken string,
+) (ExchangeResponse, error) {
 	if f.exchange != nil {
 		return f.exchange(ctx, publicToken)
 	}
 	return ExchangeResponse{}, errors.New("not implemented")
 }
+
 func (f *fakeClient) GetItem(ctx context.Context, accessToken string) (ItemResponse, error) {
 	if f.getItem != nil {
 		return f.getItem(ctx, accessToken)
 	}
 	return ItemResponse{Item: Item{ItemID: "item-1", InstitutionID: "ins_1"}}, nil
 }
-func (f *fakeClient) GetInstitution(ctx context.Context, institutionID string) (Institution, error) {
+
+func (f *fakeClient) GetInstitution(
+	ctx context.Context,
+	institutionID string,
+) (Institution, error) {
 	if f.getInstitution != nil {
 		return f.getInstitution(ctx, institutionID)
 	}
 	return Institution{InstitutionID: institutionID, Name: "Test Bank"}, nil
 }
+
 func (f *fakeClient) GetAccounts(ctx context.Context, accessToken string) ([]BankAccount, error) {
 	if f.getAccounts != nil {
 		return f.getAccounts(ctx, accessToken)
 	}
 	return nil, nil
 }
-func (f *fakeClient) SyncTransactions(ctx context.Context, accessToken, cursor string, count int, includeOriginalDescription bool) (SyncResponse, error) {
+
+func (f *fakeClient) SyncTransactions(
+	ctx context.Context,
+	accessToken, cursor string,
+	count int,
+	includeOriginalDescription bool,
+) (SyncResponse, error) {
 	if f.syncTx != nil {
 		return f.syncTx(ctx, accessToken, cursor, count, includeOriginalDescription)
 	}
 	return SyncResponse{NextCursor: "next", HasMore: false}, nil
 }
+
 func (f *fakeClient) RemoveItem(ctx context.Context, accessToken string) error {
 	if f.remove != nil {
 		return f.remove(ctx, accessToken)
 	}
 	return nil
 }
-func (f *fakeClient) CreateUpdateLinkToken(ctx context.Context, accessToken string) (LinkTokenResponse, error) {
+
+func (f *fakeClient) CreateUpdateLinkToken(
+	ctx context.Context,
+	accessToken string,
+) (LinkTokenResponse, error) {
 	if f.updateLink != nil {
 		return f.updateLink(ctx, accessToken)
 	}
-	return LinkTokenResponse{LinkToken: "update-link", Expiration: time.Now().Add(time.Hour)}, nil
+	return LinkTokenResponse{
+		LinkToken:  "update-link",
+		Expiration: time.Now().Add(time.Hour),
+	}, nil
 }
-func (f *fakeClient) GetWebhookVerificationKey(ctx context.Context, keyID string) (ecdsa.PublicKey, error) {
+
+func (f *fakeClient) GetWebhookVerificationKey(
+	ctx context.Context,
+	keyID string,
+) (ecdsa.PublicKey, error) {
 	if f.getWebhookKey != nil {
 		return f.getWebhookKey(ctx, keyID)
 	}
@@ -137,10 +168,15 @@ func newTestService(t *testing.T, st *db.Store, fc *fakeClient) *Service {
 func TestServiceCreateLinkToken(t *testing.T) {
 	st := newTestStore(t)
 	var got LinkTokenRequest
-	fc := &fakeClient{linkToken: func(ctx context.Context, req LinkTokenRequest) (LinkTokenResponse, error) {
-		got = req
-		return LinkTokenResponse{LinkToken: "tok", Expiration: time.Now().Add(time.Hour)}, nil
-	}}
+	fc := &fakeClient{
+		linkToken: func(ctx context.Context, req LinkTokenRequest) (LinkTokenResponse, error) {
+			got = req
+			return LinkTokenResponse{
+				LinkToken:  "tok",
+				Expiration: time.Now().Add(time.Hour),
+			}, nil
+		},
+	}
 	svc := newTestService(t, st, fc)
 	resp, err := svc.CreateLinkToken(context.Background(), 42)
 	if err != nil {
@@ -215,15 +251,29 @@ func TestServiceExchange(t *testing.T) {
 			return ExchangeResponse{AccessToken: "access", ItemID: "item-1"}, nil
 		},
 		getItem: func(ctx context.Context, accessToken string) (ItemResponse, error) {
-			return ItemResponse{Item: Item{ItemID: "item-1", InstitutionID: "ins_1"}}, nil
+			return ItemResponse{
+				Item: Item{ItemID: "item-1", InstitutionID: "ins_1"},
+			}, nil
 		},
 		getInstitution: func(ctx context.Context, institutionID string) (Institution, error) {
 			return Institution{InstitutionID: institutionID, Name: "RBC"}, nil
 		},
 		getAccounts: func(ctx context.Context, accessToken string) ([]BankAccount, error) {
 			return []BankAccount{
-				{AccountID: "pa1", Name: "Checking", Type: "depository", Subtype: "checking", Balances: AccountBalances{ISOCurrencyCode: "CAD"}},
-				{AccountID: "pa2", Name: "Invest", Type: "investment", Subtype: "brokerage", Balances: AccountBalances{ISOCurrencyCode: "CAD"}},
+				{
+					AccountID: "pa1",
+					Name:      "Checking",
+					Type:      "depository",
+					Subtype:   "checking",
+					Balances:  AccountBalances{ISOCurrencyCode: "CAD"},
+				},
+				{
+					AccountID: "pa2",
+					Name:      "Invest",
+					Type:      "investment",
+					Subtype:   "brokerage",
+					Balances:  AccountBalances{ISOCurrencyCode: "CAD"},
+				},
 			}, nil
 		},
 	}
@@ -241,7 +291,8 @@ func TestServiceExchange(t *testing.T) {
 	if !accounts[0].Supported {
 		t.Fatalf("checking should be supported: %+v", accounts[0])
 	}
-	if accounts[1].Supported || !strings.Contains(accounts[1].UnsupportedReason, "Wealthsimple") {
+	if accounts[1].Supported ||
+		!strings.Contains(accounts[1].UnsupportedReason, "Wealthsimple") {
 		t.Fatalf("investment should be unsupported: %+v", accounts[1])
 	}
 }
@@ -254,7 +305,15 @@ func TestServiceMapAccounts(t *testing.T) {
 			return ExchangeResponse{AccessToken: "access", ItemID: "item-map"}, nil
 		},
 		getAccounts: func(ctx context.Context, accessToken string) ([]BankAccount, error) {
-			return []BankAccount{{AccountID: "pa1", Name: "Checking", Type: "depository", Subtype: "checking", Balances: AccountBalances{ISOCurrencyCode: "CAD"}}}, nil
+			return []BankAccount{
+				{
+					AccountID: "pa1",
+					Name:      "Checking",
+					Type:      "depository",
+					Subtype:   "checking",
+					Balances:  AccountBalances{ISOCurrencyCode: "CAD"},
+				},
+			}, nil
 		},
 	}
 	svc := newTestService(t, st, fc)
@@ -285,7 +344,15 @@ func TestServiceUnlink(t *testing.T) {
 			return ExchangeResponse{AccessToken: "access", ItemID: "item-unlink"}, nil
 		},
 		getAccounts: func(ctx context.Context, accessToken string) ([]BankAccount, error) {
-			return []BankAccount{{AccountID: "pa1", Name: "Checking", Type: "depository", Subtype: "checking", Balances: AccountBalances{ISOCurrencyCode: "CAD"}}}, nil
+			return []BankAccount{
+				{
+					AccountID: "pa1",
+					Name:      "Checking",
+					Type:      "depository",
+					Subtype:   "checking",
+					Balances:  AccountBalances{ISOCurrencyCode: "CAD"},
+				},
+			}, nil
 		},
 		remove: func(ctx context.Context, accessToken string) error {
 			if accessToken != "access" {
@@ -326,7 +393,15 @@ func TestServiceWebhookDuplicate(t *testing.T) {
 			return ExchangeResponse{AccessToken: "access", ItemID: "item-wh"}, nil
 		},
 		getAccounts: func(ctx context.Context, accessToken string) ([]BankAccount, error) {
-			return []BankAccount{{AccountID: "pa1", Name: "Checking", Type: "depository", Subtype: "checking", Balances: AccountBalances{ISOCurrencyCode: "CAD"}}}, nil
+			return []BankAccount{
+				{
+					AccountID: "pa1",
+					Name:      "Checking",
+					Type:      "depository",
+					Subtype:   "checking",
+					Balances:  AccountBalances{ISOCurrencyCode: "CAD"},
+				},
+			}, nil
 		},
 	}
 	svc := newTestService(t, st, fc)
@@ -335,7 +410,12 @@ func TestServiceWebhookDuplicate(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	payload := Webhook{WebhookType: "TRANSACTIONS", WebhookCode: "SYNC_UPDATES_AVAILABLE", ItemID: "item-wh", InitialUpdateComplete: true}
+	payload := Webhook{
+		WebhookType:           "TRANSACTIONS",
+		WebhookCode:           "SYNC_UPDATES_AVAILABLE",
+		ItemID:                "item-wh",
+		InitialUpdateComplete: true,
+	}
 	if err := svc.HandleWebhook(ctx, payload); err != nil {
 		t.Fatal(err)
 	}
@@ -352,10 +432,24 @@ func TestServiceFirstSyncEmpty(t *testing.T) {
 			return ExchangeResponse{AccessToken: "access", ItemID: "item-empty"}, nil
 		},
 		getAccounts: func(ctx context.Context, accessToken string) ([]BankAccount, error) {
-			return []BankAccount{{AccountID: "pa1", Name: "Checking", Type: "depository", Subtype: "checking", Balances: AccountBalances{ISOCurrencyCode: "CAD"}}}, nil
+			return []BankAccount{
+				{
+					AccountID: "pa1",
+					Name:      "Checking",
+					Type:      "depository",
+					Subtype:   "checking",
+					Balances:  AccountBalances{ISOCurrencyCode: "CAD"},
+				},
+			}, nil
 		},
 		syncTx: func(ctx context.Context, accessToken, cursor string, count int, includeOriginalDescription bool) (SyncResponse, error) {
-			return SyncResponse{Added: nil, Modified: nil, Removed: nil, NextCursor: "cur1", HasMore: false}, nil
+			return SyncResponse{
+				Added:      nil,
+				Modified:   nil,
+				Removed:    nil,
+				NextCursor: "cur1",
+				HasMore:    false,
+			}, nil
 		},
 	}
 	svc := newTestService(t, st, fc)
@@ -384,20 +478,36 @@ func TestServicePendingToPosted(t *testing.T) {
 			return ExchangeResponse{AccessToken: "access", ItemID: "item-pend"}, nil
 		},
 		getAccounts: func(ctx context.Context, accessToken string) ([]BankAccount, error) {
-			return []BankAccount{{AccountID: "pa1", Name: "Checking", Type: "depository", Subtype: "checking", Balances: AccountBalances{ISOCurrencyCode: "CAD"}}}, nil
+			return []BankAccount{
+				{
+					AccountID: "pa1",
+					Name:      "Checking",
+					Type:      "depository",
+					Subtype:   "checking",
+					Balances:  AccountBalances{ISOCurrencyCode: "CAD"},
+				},
+			}, nil
 		},
 		syncTx: func(ctx context.Context, accessToken, cursor string, count int, includeOriginalDescription bool) (SyncResponse, error) {
 			step++
 			if step == 1 {
 				return SyncResponse{Added: []SyncTransaction{{
 					TransactionID: "tx-p", AccountID: "pa1", Amount: json.Number("12.00"), ISOCurrencyCode: "CAD",
-					Date: time.Now().UTC().AddDate(0, 0, -5).Format(domain.DateLayout), Name: "Coffee", Pending: true,
+					Date: time.Now().
+						UTC().
+						AddDate(0, 0, -5).
+						Format(domain.DateLayout),
+					Name: "Coffee", Pending: true,
 				}}, NextCursor: "c1", HasMore: false}, nil
 			}
 			pend := "tx-p"
 			return SyncResponse{Added: []SyncTransaction{{
 				TransactionID: "tx-posted", PendingTransactionID: &pend, AccountID: "pa1", Amount: json.Number("12.00"), ISOCurrencyCode: "CAD",
-				Date: time.Now().UTC().AddDate(0, 0, -4).Format(domain.DateLayout), Name: "Coffee", Pending: false,
+				Date: time.Now().
+					UTC().
+					AddDate(0, 0, -4).
+					Format(domain.DateLayout),
+				Name: "Coffee", Pending: false,
 			}}, NextCursor: "c2", HasMore: false}, nil
 		},
 	}
@@ -437,7 +547,15 @@ func TestServiceResyncReset(t *testing.T) {
 			return ExchangeResponse{AccessToken: "access", ItemID: "item-resync"}, nil
 		},
 		getAccounts: func(ctx context.Context, accessToken string) ([]BankAccount, error) {
-			return []BankAccount{{AccountID: "pa1", Name: "Checking", Type: "depository", Subtype: "checking", Balances: AccountBalances{ISOCurrencyCode: "CAD"}}}, nil
+			return []BankAccount{
+				{
+					AccountID: "pa1",
+					Name:      "Checking",
+					Type:      "depository",
+					Subtype:   "checking",
+					Balances:  AccountBalances{ISOCurrencyCode: "CAD"},
+				},
+			}, nil
 		},
 		syncTx: func(ctx context.Context, accessToken, cursor string, count int, includeOriginalDescription bool) (SyncResponse, error) {
 			cursors = append(cursors, cursor)
@@ -476,11 +594,22 @@ func TestServiceRetryOnMutationError(t *testing.T) {
 			return ExchangeResponse{AccessToken: "access", ItemID: "item-mut"}, nil
 		},
 		getAccounts: func(ctx context.Context, accessToken string) ([]BankAccount, error) {
-			return []BankAccount{{AccountID: "pa1", Name: "Checking", Type: "depository", Subtype: "checking", Balances: AccountBalances{ISOCurrencyCode: "CAD"}}}, nil
+			return []BankAccount{
+				{
+					AccountID: "pa1",
+					Name:      "Checking",
+					Type:      "depository",
+					Subtype:   "checking",
+					Balances:  AccountBalances{ISOCurrencyCode: "CAD"},
+				},
+			}, nil
 		},
 		syncTx: func(ctx context.Context, accessToken, cursor string, count int, includeOriginalDescription bool) (SyncResponse, error) {
 			calls++
-			return SyncResponse{}, &PlaidError{ErrorCode: "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION", ErrorMessage: "mutation"}
+			return SyncResponse{}, &PlaidError{
+				ErrorCode:    "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION",
+				ErrorMessage: "mutation",
+			}
 		},
 	}
 	svc := newTestService(t, st, fc)

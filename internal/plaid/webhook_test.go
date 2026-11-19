@@ -24,7 +24,10 @@ type stubWebhookClient struct {
 	fetches int
 }
 
-func (s *stubWebhookClient) GetWebhookVerificationKey(ctx context.Context, keyID string) (ecdsa.PublicKey, error) {
+func (s *stubWebhookClient) GetWebhookVerificationKey(
+	ctx context.Context,
+	keyID string,
+) (ecdsa.PublicKey, error) {
 	s.fetches++
 	if s.err != nil {
 		return ecdsa.PublicKey{}, s.err
@@ -32,7 +35,14 @@ func (s *stubWebhookClient) GetWebhookVerificationKey(ctx context.Context, keyID
 	return s.key, nil
 }
 
-func signWebhookToken(t *testing.T, priv *ecdsa.PrivateKey, kid string, iat time.Time, body []byte, hashOverride string) string {
+func signWebhookToken(
+	t *testing.T,
+	priv *ecdsa.PrivateKey,
+	kid string,
+	iat time.Time,
+	body []byte,
+	hashOverride string,
+) string {
 	t.Helper()
 	sum := sha256.Sum256(body)
 	hash := hex.EncodeToString(sum[:])
@@ -57,7 +67,9 @@ func TestWebhookVerifyValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := []byte(`{"webhook_type":"TRANSACTIONS","webhook_code":"SYNC_UPDATES_AVAILABLE","item_id":"item-1","initial_update_complete":true,"historical_update_complete":false}`)
+	body := []byte(
+		`{"webhook_type":"TRANSACTIONS","webhook_code":"SYNC_UPDATES_AVAILABLE","item_id":"item-1","initial_update_complete":true,"historical_update_complete":false}`,
+	)
 	client := &stubWebhookClient{key: priv.PublicKey}
 	v := NewWebhookVerifier(client)
 	now := time.Now()
@@ -85,7 +97,9 @@ func TestWebhookVerifyInvalidSignature(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := []byte(`{"webhook_type":"TRANSACTIONS","webhook_code":"SYNC_UPDATES_AVAILABLE","item_id":"item-1"}`)
+	body := []byte(
+		`{"webhook_type":"TRANSACTIONS","webhook_code":"SYNC_UPDATES_AVAILABLE","item_id":"item-1"}`,
+	)
 	client := &stubWebhookClient{key: priv.PublicKey}
 	v := NewWebhookVerifier(client)
 	now := time.Now()
@@ -101,7 +115,9 @@ func TestWebhookVerifyStaleToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := []byte(`{"webhook_type":"TRANSACTIONS","webhook_code":"SYNC_UPDATES_AVAILABLE","item_id":"item-1"}`)
+	body := []byte(
+		`{"webhook_type":"TRANSACTIONS","webhook_code":"SYNC_UPDATES_AVAILABLE","item_id":"item-1"}`,
+	)
 	client := &stubWebhookClient{key: priv.PublicKey}
 	v := NewWebhookVerifier(client)
 	now := time.Now()
@@ -117,7 +133,9 @@ func TestWebhookVerifyWrongHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := []byte(`{"webhook_type":"TRANSACTIONS","webhook_code":"SYNC_UPDATES_AVAILABLE","item_id":"item-1"}`)
+	body := []byte(
+		`{"webhook_type":"TRANSACTIONS","webhook_code":"SYNC_UPDATES_AVAILABLE","item_id":"item-1"}`,
+	)
 	client := &stubWebhookClient{key: priv.PublicKey}
 	v := NewWebhookVerifier(client)
 	now := time.Now()
@@ -133,7 +151,9 @@ func TestWebhookVerifyKeyCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := []byte(`{"webhook_type":"TRANSACTIONS","webhook_code":"SYNC_UPDATES_AVAILABLE","item_id":"item-1"}`)
+	body := []byte(
+		`{"webhook_type":"TRANSACTIONS","webhook_code":"SYNC_UPDATES_AVAILABLE","item_id":"item-1"}`,
+	)
 	client := &stubWebhookClient{key: priv.PublicKey}
 	v := NewWebhookVerifier(client)
 	now := time.Now()
@@ -164,7 +184,9 @@ func TestWebhookVerifyKeyFetchFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := []byte(`{"webhook_type":"TRANSACTIONS","webhook_code":"SYNC_UPDATES_AVAILABLE","item_id":"item-1"}`)
+	body := []byte(
+		`{"webhook_type":"TRANSACTIONS","webhook_code":"SYNC_UPDATES_AVAILABLE","item_id":"item-1"}`,
+	)
 	client := &stubWebhookClient{err: errors.New("boom")}
 	v := NewWebhookVerifier(client)
 	now := time.Now()
@@ -209,5 +231,66 @@ func assertWebhookStatus(t *testing.T, err error, want int) {
 	}
 	if werr.Status != want {
 		t.Fatalf("status = %d, want %d (err=%v)", werr.Status, want, err)
+	}
+}
+
+// TestWebhookUnknownKeyFetchIsRateLimited proves that a stream of requests with
+// an unknown key id causes one key fetch, not one fetch per request. The
+// endpoint is unauthenticated until verification succeeds.
+func TestWebhookUnknownKeyFetchIsRateLimited(t *testing.T) {
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(
+		`{"webhook_type":"TRANSACTIONS","webhook_code":"SYNC_UPDATES_AVAILABLE","item_id":"item-1"}`,
+	)
+	client := &stubWebhookClient{err: errors.New("unknown key id")}
+	v := NewWebhookVerifier(client)
+	now := time.Now()
+	v.now = func() time.Time { return now }
+
+	token := signWebhookToken(t, priv, "kid-unknown", now.Add(-time.Minute), body, "")
+	for i := 0; i < 20; i++ {
+		_, err := v.Verify(context.Background(), body, token)
+		if err == nil {
+			t.Fatal("want an error for an unknown key id")
+		}
+	}
+	if client.fetches != 1 {
+		t.Fatalf("key fetches = %d, want 1", client.fetches)
+	}
+}
+
+// TestWebhookRefetchesAfterKeyTTL proves the cache still refreshes after the
+// cooldown and the key time to live.
+func TestWebhookRefetchesAfterKeyTTL(t *testing.T) {
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(
+		`{"webhook_type":"TRANSACTIONS","webhook_code":"SYNC_UPDATES_AVAILABLE","item_id":"item-1"}`,
+	)
+	client := &stubWebhookClient{key: priv.PublicKey}
+	v := NewWebhookVerifier(client)
+	now := time.Now()
+	v.now = func() time.Time { return now }
+
+	token := signWebhookToken(t, priv, "kid1", now.Add(-time.Minute), body, "")
+	if _, err := v.Verify(context.Background(), body, token); err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	if client.fetches != 1 {
+		t.Fatalf("fetches = %d, want 1", client.fetches)
+	}
+
+	now = now.Add(webhookKeyTTL + time.Minute)
+	token = signWebhookToken(t, priv, "kid1", now.Add(-time.Minute), body, "")
+	if _, err := v.Verify(context.Background(), body, token); err != nil {
+		t.Fatalf("Verify after ttl: %v", err)
+	}
+	if client.fetches != 2 {
+		t.Fatalf("fetches = %d, want 2", client.fetches)
 	}
 }

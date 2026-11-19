@@ -32,7 +32,13 @@ func TestParsePlaidAmount(t *testing.T) {
 		got, err := ParsePlaidAmount(json.Number(c.in))
 		if c.ok {
 			if err != nil || got != c.want {
-				t.Errorf("ParsePlaidAmount(%q) = %d, %v; want %d", c.in, got, err, c.want)
+				t.Errorf(
+					"ParsePlaidAmount(%q) = %d, %v; want %d",
+					c.in,
+					got,
+					err,
+					c.want,
+				)
 			}
 			continue
 		}
@@ -62,15 +68,25 @@ func TestHTTPClientHeadersBodyAndRetry(t *testing.T) {
 			})
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"link_token": "link-sandbox-123", "expiration": "2026-11-17T00:00:00Z", "request_id": "req"})
+		_ = json.NewEncoder(w).
+			Encode(map[string]any{"link_token": "link-sandbox-123", "expiration": "2026-11-17T00:00:00Z", "request_id": "req"})
 	}))
 	defer srv.Close()
 
-	c := NewHTTPClientForBaseURL(srv.URL, "client-id", "secret", "https://example.test/webhook", "https://example.test/return")
+	c := NewHTTPClientForBaseURL(
+		srv.URL,
+		"client-id",
+		"secret",
+		"https://example.test/webhook",
+		"https://example.test/return",
+	)
 	c.SetHTTPClient(srv.Client())
 	c.sleep = func(time.Duration) {}
 
-	resp, err := c.CreateLinkToken(context.Background(), LinkTokenRequest{ClientUserID: "budget-user-42"})
+	resp, err := c.CreateLinkToken(
+		context.Background(),
+		LinkTokenRequest{ClientUserID: "budget-user-42"},
+	)
 	if err != nil {
 		t.Fatalf("CreateLinkToken: %v", err)
 	}
@@ -121,7 +137,8 @@ func TestHTTPClientUpdateLinkTokenBody(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(b, &gotBody)
-		_ = json.NewEncoder(w).Encode(map[string]any{"link_token": "link-update", "expiration": "2026-11-17T00:00:00Z", "request_id": "req"})
+		_ = json.NewEncoder(w).
+			Encode(map[string]any{"link_token": "link-update", "expiration": "2026-11-17T00:00:00Z", "request_id": "req"})
 	}))
 	defer srv.Close()
 
@@ -174,26 +191,63 @@ func TestHTTPClientSyncOptions(t *testing.T) {
 	}
 }
 
-func TestHTTPClientRetryServerError(t *testing.T) {
+// TestHTTPClientRetriesReadOnServerError proves that a read repeats after a
+// 5xx error.
+func TestHTTPClientRetriesReadOnServerError(t *testing.T) {
 	var calls int32
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		n := atomic.AddInt32(&calls, 1)
-		if n == 1 {
+		if atomic.AddInt32(&calls, 1) == 1 {
 			w.WriteHeader(http.StatusBadGateway)
 			_, _ = w.Write([]byte("bad gateway"))
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "a", "item_id": "i", "request_id": "r"})
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"added": []any{}, "modified": []any{}, "removed": []any{},
+			"next_cursor": "next", "has_more": false, "request_id": "r",
+		})
 	}))
 	defer srv.Close()
 
 	c := NewHTTPClientForBaseURL(srv.URL, "id", "secret", "", "")
 	c.SetHTTPClient(srv.Client())
 	c.sleep = func(time.Duration) {}
-	if _, err := c.ExchangePublicToken(context.Background(), "public"); err != nil {
-		t.Fatalf("ExchangePublicToken: %v", err)
+	if _, err := c.SyncTransactions(context.Background(), "access-token", "cur", 100, false); err != nil {
+		t.Fatalf("SyncTransactions: %v", err)
 	}
 	if atomic.LoadInt32(&calls) != 2 {
 		t.Fatalf("calls = %d, want 2", calls)
+	}
+}
+
+// TestHTTPClientDoesNotRetryWriteOnServerError proves that a 5xx error on a
+// write is not repeated. The server may have run the request.
+func TestHTTPClientDoesNotRetryWriteOnServerError(t *testing.T) {
+	var calls int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&calls, 1)
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte("bad gateway"))
+	}))
+	defer srv.Close()
+
+	c := NewHTTPClientForBaseURL(srv.URL, "id", "secret", "", "")
+	c.SetHTTPClient(srv.Client())
+	c.sleep = func(time.Duration) {}
+	if _, err := c.ExchangePublicToken(context.Background(), "public"); err == nil {
+		t.Fatal("want an error")
+	}
+	if atomic.LoadInt32(&calls) != 1 {
+		t.Fatalf("calls = %d, want 1", calls)
+	}
+}
+
+// TestBackoffDelayIsCapped proves that one Retry-After value cannot hold a
+// request open for an hour.
+func TestBackoffDelayIsCapped(t *testing.T) {
+	if got := backoffDelay(0, "3600"); got != maxRetryDelay {
+		t.Fatalf("backoffDelay = %v, want %v", got, maxRetryDelay)
+	}
+	if got := backoffDelay(0, "2"); got != 2*time.Second {
+		t.Fatalf("backoffDelay = %v, want 2s", got)
 	}
 }

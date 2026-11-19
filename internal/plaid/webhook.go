@@ -24,6 +24,12 @@ const (
 	webhookTimeSkew     = 5 * time.Minute
 )
 
+// webhookKeyFetchInterval is the minimum time between two key fetches. A
+// webhook request is unauthenticated until verification succeeds, and the
+// caller controls the key id. Without this limit, each request with an unknown
+// key id causes one outbound fetch.
+const webhookKeyFetchInterval = 30 * time.Second
+
 // Webhook error kinds.
 const (
 	WebhookErrorUnauthorized = http.StatusUnauthorized
@@ -58,8 +64,13 @@ type WebhookVerifier struct {
 	client Client
 	now    func() time.Time
 
-	mu   sync.Mutex
-	keys map[string]cachedWebhookKey
+	mu        sync.Mutex
+	keys      map[string]cachedWebhookKey
+	lastFetch time.Time
+
+	// fetchMu serializes key fetches, so a burst of requests causes one
+	// fetch and not one fetch per request.
+	fetchMu sync.Mutex
 }
 
 type cachedWebhookKey struct {
@@ -81,40 +92,60 @@ func NewWebhookVerifier(client Client) *WebhookVerifier {
 func (v *WebhookVerifier) VerifyRequest(ctx context.Context, r *http.Request) (Webhook, error) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, webhookMaxBodyBytes+1))
 	if err != nil {
-		return Webhook{}, &WebhookVerificationError{Status: WebhookErrorUnauthorized, Err: fmt.Errorf("read webhook body: %w", err)}
+		return Webhook{}, &WebhookVerificationError{
+			Status: WebhookErrorUnauthorized,
+			Err:    fmt.Errorf("read webhook body: %w", err),
+		}
 	}
 	if len(body) > webhookMaxBodyBytes {
-		return Webhook{}, &WebhookVerificationError{Status: WebhookErrorUnauthorized, Err: errors.New("webhook body is too large")}
+		return Webhook{}, &WebhookVerificationError{
+			Status: WebhookErrorUnauthorized,
+			Err:    errors.New("webhook body is too large"),
+		}
 	}
 	tokenString := strings.TrimSpace(r.Header.Get("Plaid-Verification"))
 	if tokenString == "" {
-		return Webhook{}, &WebhookVerificationError{Status: WebhookErrorUnauthorized, Err: errors.New("webhook verification header is required")}
+		return Webhook{}, &WebhookVerificationError{
+			Status: WebhookErrorUnauthorized,
+			Err:    errors.New("webhook verification header is required"),
+		}
 	}
 	return v.Verify(ctx, body, tokenString)
 }
 
 // Verify verifies a Plaid webhook body and verification token.
-func (v *WebhookVerifier) Verify(ctx context.Context, body []byte, tokenString string) (Webhook, error) {
+func (v *WebhookVerifier) Verify(
+	ctx context.Context,
+	body []byte,
+	tokenString string,
+) (Webhook, error) {
 	if tokenString == "" {
-		return Webhook{}, &WebhookVerificationError{Status: WebhookErrorUnauthorized, Err: errors.New("webhook verification header is required")}
+		return Webhook{}, &WebhookVerificationError{
+			Status: WebhookErrorUnauthorized,
+			Err:    errors.New("webhook verification header is required"),
+		}
 	}
 
 	parser := jwt.NewParser(jwt.WithValidMethods([]string{"ES256"}))
 	claims := jwt.MapClaims{}
-	token, err := parser.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (any, error) {
-		if alg, _ := token.Header["alg"].(string); alg != "ES256" {
-			return nil, errors.New("webhook token algorithm is not valid")
-		}
-		kid, _ := token.Header["kid"].(string)
-		if kid == "" {
-			return nil, errors.New("webhook token key id is required")
-		}
-		key, err := v.getKey(ctx, kid)
-		if err != nil {
-			return nil, err
-		}
-		return &key, nil
-	})
+	token, err := parser.ParseWithClaims(
+		tokenString,
+		claims,
+		func(token *jwt.Token) (any, error) {
+			if alg, _ := token.Header["alg"].(string); alg != "ES256" {
+				return nil, errors.New("webhook token algorithm is not valid")
+			}
+			kid, _ := token.Header["kid"].(string)
+			if kid == "" {
+				return nil, errors.New("webhook token key id is required")
+			}
+			key, err := v.getKey(ctx, kid)
+			if err != nil {
+				return nil, err
+			}
+			return &key, nil
+		},
+	)
 	if err != nil {
 		var werr *WebhookVerificationError
 		if errors.As(err, &werr) {
@@ -122,47 +153,96 @@ func (v *WebhookVerifier) Verify(ctx context.Context, body []byte, tokenString s
 		}
 		// jwt may wrap keyfunc error; detect key fetch failures.
 		if isKeyFetchError(err) {
-			return Webhook{}, &WebhookVerificationError{Status: WebhookErrorKeyFetch, Err: err}
+			return Webhook{}, &WebhookVerificationError{
+				Status: WebhookErrorKeyFetch,
+				Err:    err,
+			}
 		}
-		return Webhook{}, &WebhookVerificationError{Status: WebhookErrorUnauthorized, Err: fmt.Errorf("verify webhook token: %w", err)}
+		return Webhook{}, &WebhookVerificationError{
+			Status: WebhookErrorUnauthorized,
+			Err:    fmt.Errorf("verify webhook token: %w", err),
+		}
 	}
 	if !token.Valid {
-		return Webhook{}, &WebhookVerificationError{Status: WebhookErrorUnauthorized, Err: errors.New("webhook token is not valid")}
+		return Webhook{}, &WebhookVerificationError{
+			Status: WebhookErrorUnauthorized,
+			Err:    errors.New("webhook token is not valid"),
+		}
 	}
 
 	if err := v.verifyIssuedAt(claims); err != nil {
-		return Webhook{}, &WebhookVerificationError{Status: WebhookErrorUnauthorized, Err: err}
+		return Webhook{}, &WebhookVerificationError{
+			Status: WebhookErrorUnauthorized,
+			Err:    err,
+		}
 	}
 	if err := verifyBodyHash(body, claims); err != nil {
-		return Webhook{}, &WebhookVerificationError{Status: WebhookErrorUnauthorized, Err: err}
+		return Webhook{}, &WebhookVerificationError{
+			Status: WebhookErrorUnauthorized,
+			Err:    err,
+		}
 	}
 
 	var payload Webhook
 	if err := json.Unmarshal(body, &payload); err != nil {
-		return Webhook{}, &WebhookVerificationError{Status: WebhookErrorUnauthorized, Err: fmt.Errorf("parse webhook body: %w", err)}
+		return Webhook{}, &WebhookVerificationError{
+			Status: WebhookErrorUnauthorized,
+			Err:    fmt.Errorf("parse webhook body: %w", err),
+		}
 	}
 	return payload, nil
 }
 
 func (v *WebhookVerifier) getKey(ctx context.Context, kid string) (ecdsa.PublicKey, error) {
 	now := v.now()
-	v.mu.Lock()
-	cached, ok := v.keys[kid]
-	if ok && now.Before(cached.expires) {
-		v.mu.Unlock()
-		return cached.key, nil
+	if key, ok := v.cachedKey(kid, now); ok {
+		return key, nil
 	}
+
+	v.fetchMu.Lock()
+	defer v.fetchMu.Unlock()
+	// A request that waited here may already see the new key.
+	if key, ok := v.cachedKey(kid, now); ok {
+		return key, nil
+	}
+
+	v.mu.Lock()
+	last := v.lastFetch
+	v.mu.Unlock()
+	if !last.IsZero() && now.Sub(last) < webhookKeyFetchInterval {
+		return ecdsa.PublicKey{}, &WebhookVerificationError{
+			Status: WebhookErrorKeyFetch,
+			Err:    errors.New("webhook verification key fetch is in cooldown"),
+		}
+	}
+	// Record the attempt before the fetch, so a failing endpoint also cools
+	// down.
+	v.mu.Lock()
+	v.lastFetch = now
 	v.mu.Unlock()
 
 	key, err := v.client.GetWebhookVerificationKey(ctx, kid)
 	if err != nil {
-		return ecdsa.PublicKey{}, &WebhookVerificationError{Status: WebhookErrorKeyFetch, Err: fmt.Errorf("fetch webhook verification key: %w", err)}
+		return ecdsa.PublicKey{}, &WebhookVerificationError{
+			Status: WebhookErrorKeyFetch,
+			Err:    fmt.Errorf("fetch webhook verification key: %w", err),
+		}
 	}
 
 	v.mu.Lock()
 	v.keys[kid] = cachedWebhookKey{key: key, expires: now.Add(webhookKeyTTL)}
 	v.mu.Unlock()
 	return key, nil
+}
+
+func (v *WebhookVerifier) cachedKey(kid string, now time.Time) (ecdsa.PublicKey, bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	cached, ok := v.keys[kid]
+	if !ok || !now.Before(cached.expires) {
+		return ecdsa.PublicKey{}, false
+	}
+	return cached.key, true
 }
 
 func (v *WebhookVerifier) verifyIssuedAt(claims jwt.MapClaims) error {

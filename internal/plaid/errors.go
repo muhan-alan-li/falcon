@@ -178,11 +178,23 @@ func mapMappingDBError(err error) error {
 		msg := ve.Message
 		switch {
 		case msg == "investment accounts are not supported":
-			return apiErr(ErrCodeInvestmentUnsupported, http.StatusBadRequest, "Wealthsimple Invest and Trade are not supported yet. Use CSV import for this account.")
+			return apiErr(
+				ErrCodeInvestmentUnsupported,
+				http.StatusBadRequest,
+				"Wealthsimple Invest and Trade are not supported yet. Use CSV import for this account.",
+			)
 		case msg == "currency must be CAD":
-			return apiErr(ErrCodeCurrencyUnsupported, http.StatusBadRequest, "the account currency must be CAD")
+			return apiErr(
+				ErrCodeCurrencyUnsupported,
+				http.StatusBadRequest,
+				"the account currency must be CAD",
+			)
 		case msg == "account type is not supported":
-			return apiErr(ErrCodeAccountTypeUnsupported, http.StatusBadRequest, "the account type is not supported")
+			return apiErr(
+				ErrCodeAccountTypeUnsupported,
+				http.StatusBadRequest,
+				"the account type is not supported",
+			)
 		case ve.Field == "name":
 			return ve
 		case ve.Field == "import_from":
@@ -194,10 +206,18 @@ func mapMappingDBError(err error) error {
 	if errors.Is(err, domain.ErrConflict) {
 		s := err.Error()
 		if strings.Contains(s, "plaid account already mapped") {
-			return apiErr(ErrCodeAccountExists, http.StatusConflict, "the Plaid account is already mapped")
+			return apiErr(
+				ErrCodeAccountExists,
+				http.StatusConflict,
+				"the Plaid account is already mapped",
+			)
 		}
 		// A unique account name for the user fails with a conflict.
-		return apiErr(ErrCodeNameTaken, http.StatusConflict, "the account name is already used")
+		return apiErr(
+			ErrCodeNameTaken,
+			http.StatusConflict,
+			"the account name is already used",
+		)
 	}
 	return err
 }
