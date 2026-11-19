@@ -4,6 +4,11 @@
 SHELL := /bin/sh
 
 GO ?= $(shell command -v go 2>/dev/null || printf '%s' "$(HOME)/.local/go/bin/go")
+GOBIN ?= $(shell $(GO) env GOPATH)/bin
+GOFUMPT ?= $(GOBIN)/gofumpt
+GOIMPORTS ?= $(GOBIN)/goimports
+GOLINES ?= $(GOBIN)/golines
+LINE ?= 100
 NPM ?= npm
 
 BIN ?= budget
@@ -19,12 +24,8 @@ SERVICE_FILE ?= $(HOME)/.config/systemd/user/$(SERVICE).service
 SYSTEMCTL ?= systemctl --user
 INSTALL_BIN ?= $(HOME)/.local/bin/budget
 
-# Tailscale settings.
-TAILSCALE ?= tailscale
-TAILNET_PORT ?= 8080
-TAILNET_IP ?= $(shell $(TAILSCALE) ip -4 2>/dev/null | head -n 1)
-TAILNET_ADDR ?= $(TAILNET_IP):$(TAILNET_PORT)
-HOSTED_ADDR ?= 127.0.0.1:$(TAILNET_PORT)
+# Host settings. Cloudflare Tunnel is the only way in from outside.
+HOSTED_ADDR ?= 127.0.0.1:8080
 
 # Account, import, export, and backup settings.
 ACCOUNT ?= Amex
@@ -42,7 +43,7 @@ SEED_FILE ?= db/seeds/local.sql
 # Machine-specific overrides. Git does not track make.local.
 -include make.local
 
-.PHONY: help web-install web-build web-typecheck web-test build test vet bench migrate serve dev-client dev-api deploy relaunch restart start stop status logs open tailnet health account import import-list export backup seed clean
+.PHONY: help fmt fmt-check web-format web-format-check web-install web-build web-typecheck web-test build test vet bench migrate serve dev-client dev-api deploy relaunch restart start stop status logs open health account import import-list export backup seed clean
 
 .DEFAULT_GOAL := help
 
@@ -58,7 +59,6 @@ help:
 	@echo "  make status     Show the service state and URLs"
 	@echo "  make logs       Follow the service log file"
 	@echo "  make open       Open the local URL"
-	@echo "  make tailnet    Deploy and print the URLs"
 	@echo "  make health     Check the local health endpoint"
 	@echo "  make migrate    Apply database migrations"
 	@echo "  make seed       Apply the local seed file SEED_FILE"
@@ -78,11 +78,34 @@ help:
 	@echo "  make build        Build the client and the binary"
 	@echo "  make test         Run the client and Go tests"
 	@echo "  make vet          Run go vet"
+	@echo "  make fmt          Format Go and client code"
+	@echo "  make fmt-check    Report files that the formatters would change"
 	@echo "  make bench        Run the integration benchmark"
 	@echo "  make clean        Remove the local binary"
 	@echo ""
 	@echo "Settings: DATA_DIR=$(DATA_DIR) ADDR=$(ADDR) HOSTED=$(HOSTED_ADDR) GO=$(GO)"
-	@echo "Tailnet: http://$(TAILNET_ADDR)"
+
+fmt:
+	$(GOLINES) -m $(LINE) -t 8 -w ./cmd ./internal ./db
+	$(GOFUMPT) -w ./cmd ./internal ./db
+	$(GOIMPORTS) -w ./cmd ./internal ./db
+	$(NPM) run format
+
+fmt-check:
+	@out=$$( $(GOFUMPT) -l ./cmd ./internal ./db ); \
+	if [ -n "$$out" ]; then echo "gofumpt: $$out"; exit 1; fi
+	@out=$$( $(GOIMPORTS) -l ./cmd ./internal ./db ); \
+	if [ -n "$$out" ]; then echo "goimports: $$out"; exit 1; fi
+	@out=$$( $(GOLINES) --dry-run -m $(LINE) -t 8 ./cmd ./internal ./db ); \
+	if [ -n "$$out" ]; then echo "golines: run make fmt"; exit 1; fi
+	$(NPM) run format:check
+	@echo "Formatting is clean."
+
+web-format:
+	$(NPM) run format
+
+web-format-check:
+	$(NPM) run format:check
 
 web-install:
 	$(NPM) ci
@@ -130,10 +153,6 @@ dev-api: build
 	./$(BIN) --data-dir $(DATA_DIR) serve --addr $(ADDR)
 
 deploy: build
-	@if [ -z "$(TAILNET_IP)" ]; then \
-		echo "Tailscale is not connected. Run: tailscale up"; \
-		exit 1; \
-	fi
 	install -Dm755 $(BIN) $(INSTALL_BIN)
 	install -Dm644 deploy/budget.service $(SERVICE_FILE)
 	$(SYSTEMCTL) daemon-reload
@@ -155,10 +174,10 @@ health:
 	fi; \
 	i=0; \
 	while [ $$i -lt 20 ]; do \
-		if curl -fsS "http://$(HOSTED_ADDR)/api/v1/health" >/dev/null 2>&1; then \
-			echo "Health check passed"; \
-			exit 0; \
-		fi; \
+		code=$$(curl -s -o /dev/null -w '%{http_code}' "http://$(HOSTED_ADDR)/api/v1/health" 2>/dev/null || true); \
+		case "$$code" in \
+		200|401|403) echo "Health check passed (HTTP $$code)"; exit 0 ;; \
+		esac; \
 		i=$$((i + 1)); \
 		sleep 0.25; \
 	done; \
@@ -170,7 +189,6 @@ start: build
 		$(SYSTEMCTL) start $(SERVICE); \
 		echo "Budget service started"; \
 		echo "Local: http://$(HOSTED_ADDR)"; \
-		echo "Tailnet: http://$(TAILNET_ADDR)"; \
 		exit 0; \
 	fi; \
 	mkdir -p "$(DATA_DIR)"; \
@@ -230,7 +248,6 @@ status:
 			echo "Budget service is stopped"; \
 		fi; \
 		echo "Local: http://$(HOSTED_ADDR)"; \
-		echo "Tailnet: http://$(TAILNET_ADDR)"; \
 		exit 0; \
 	fi; \
 	run_addr=$$(cat "$(ADDR_FILE)" 2>/dev/null || echo "$(ADDR)"); \
@@ -255,10 +272,6 @@ open:
 		url="http://$$(cat "$(ADDR_FILE)" 2>/dev/null || echo "$(ADDR)")"; \
 	fi; \
 	xdg-open "$$url" >/dev/null 2>&1 || echo "Open $$url"
-
-tailnet: deploy
-	@echo "Local URL: http://$(HOSTED_ADDR)"
-	@echo "Tailnet URL: http://$(TAILNET_ADDR)"
 
 account: build
 	./$(BIN) --data-dir $(DATA_DIR) account add \
