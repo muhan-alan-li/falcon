@@ -7,7 +7,9 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=%h/budget
 # Machine-specific values live in %h/budget/.env, which git does not track.
-#EnvironmentFile=%h/budget/.env
+# The service will not start when this file is missing, because the allow-list
+# would be empty.
+EnvironmentFile=%h/budget/.env
 # Cloudflare Access. Uncomment and fill in to require a valid Access token
 # on every request. Use the same values for --cf-team and --cf-aud.
 # Environment=BUDGET_ACCESS_TEAM_DOMAIN=example.cloudflareaccess.com
