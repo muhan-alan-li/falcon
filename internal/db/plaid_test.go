@@ -3,6 +3,7 @@ package db_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,7 +11,13 @@ import (
 	"github.com/muhan-alan-li/falcon/internal/domain"
 )
 
-func mustPlaidItem(t *testing.T, st *db.Store, userID int64, plaidItemID string, accounts []domain.PlaidAccount) domain.PlaidItem {
+func mustPlaidItem(
+	t *testing.T,
+	st *db.Store,
+	userID int64,
+	plaidItemID string,
+	accounts []domain.PlaidAccount,
+) domain.PlaidItem {
 	t.Helper()
 	item, err := st.CreatePlaidItem(context.Background(), domain.PlaidItem{
 		UserID:      userID,
@@ -37,8 +44,10 @@ func TestMigration0005Applies(t *testing.T) {
 		t.Fatalf("plaid_items insert: %v", err)
 	}
 	var source string
-	if err := st.DB.QueryRowContext(ctx, `SELECT source FROM transactions LIMIT 0`).Scan(&source); err != nil && err.Error() != "sql: no rows in result set" {
-		// Query succeeds even with no rows for column existence in this driver? better check pragma/table_info.
+	// The query proves that the source column exists.
+	err = st.DB.QueryRowContext(ctx, `SELECT source FROM transactions LIMIT 0`).Scan(&source)
+	if err != nil && !strings.Contains(err.Error(), "no rows") {
+		t.Fatalf("source column: %v", err)
 	}
 	var n int
 	if err := st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('transactions') WHERE name IN ('plaid_transaction_id','source','pending','needs_review','deleted_by')`).Scan(&n); err != nil {
@@ -86,7 +95,14 @@ func TestDuplicatePlaidTransactionBlocked(t *testing.T) {
 	}
 	accountID := *mapped[0].AccountID
 
-	pt := domain.PlaidTransaction{PlaidTransactionID: "tx-1", PlaidAccountID: "pa-1", Date: "2026-10-01", AmountMinor: -1000, Currency: "CAD", Payee: "Store"}
+	pt := domain.PlaidTransaction{
+		PlaidTransactionID: "tx-1",
+		PlaidAccountID:     "pa-1",
+		Date:               "2026-10-01",
+		AmountMinor:        -1000,
+		Currency:           "CAD",
+		Payee:              "Store",
+	}
 	if _, _, _, _, err := st.ApplyPlaidPage(ctx, item.ID, []domain.PlaidTransaction{pt}, nil, nil, "c1", false); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +119,10 @@ func TestDuplicatePlaidTransactionBlocked(t *testing.T) {
 	}
 }
 
-func contains(s, sub string) bool { return len(s) >= len(sub) && (s == sub || indexOf(s, sub) >= 0) }
+func contains(s, sub string) bool {
+	return len(s) >= len(sub) && (s == sub || indexOf(s, sub) >= 0)
+}
+
 func indexOf(s, sub string) int {
 	for i := 0; i+len(sub) <= len(s); i++ {
 		if s[i:i+len(sub)] == sub {
@@ -120,22 +139,60 @@ func TestCreatePlaidMappingsAtomicAndValidation(t *testing.T) {
 
 	// Investment/unsupported and non-CAD candidates.
 	item := mustPlaidItem(t, st, userID, "item-map", []domain.PlaidAccount{
-		{PlaidAccountID: "ok1", Name: "Checking", Type: "depository", Subtype: "checking", Currency: "CAD", Supported: true},
-		{PlaidAccountID: "usd1", Name: "USD", Type: "depository", Subtype: "checking", Currency: "USD", Supported: true},
-		{PlaidAccountID: "inv1", Name: "Invest", Type: "investment", Subtype: "brokerage", Currency: "CAD", Supported: false, UnsupportedReason: "investment not supported"},
-		{PlaidAccountID: "bad1", Name: "Loan", Type: "loan", Subtype: "auto", Currency: "CAD", Supported: true},
+		{
+			PlaidAccountID: "ok1",
+			Name:           "Checking",
+			Type:           "depository",
+			Subtype:        "checking",
+			Currency:       "CAD",
+			Supported:      true,
+		},
+		{
+			PlaidAccountID: "usd1",
+			Name:           "USD",
+			Type:           "depository",
+			Subtype:        "checking",
+			Currency:       "USD",
+			Supported:      true,
+		},
+		{
+			PlaidAccountID:    "inv1",
+			Name:              "Invest",
+			Type:              "investment",
+			Subtype:           "brokerage",
+			Currency:          "CAD",
+			Supported:         false,
+			UnsupportedReason: "investment not supported",
+		},
+		{
+			PlaidAccountID: "bad1",
+			Name:           "Loan",
+			Type:           "loan",
+			Subtype:        "auto",
+			Currency:       "CAD",
+			Supported:      true,
+		},
 	})
 
 	// Non-CAD rejected, no accounts created.
-	if _, err := st.CreatePlaidMappings(ctx, item.ID, []domain.PlaidMapping{{PlaidAccountID: "usd1", Name: "USD Acct", ImportFrom: "2026-01-01"}}); !errors.Is(err, domain.ErrValidation) {
+	if _, err := st.CreatePlaidMappings(ctx, item.ID, []domain.PlaidMapping{{PlaidAccountID: "usd1", Name: "USD Acct", ImportFrom: "2026-01-01"}}); !errors.Is(
+		err,
+		domain.ErrValidation,
+	) {
 		t.Fatalf("want validation for non-CAD, got %v", err)
 	}
 	// Investment rejected.
-	if _, err := st.CreatePlaidMappings(ctx, item.ID, []domain.PlaidMapping{{PlaidAccountID: "inv1", Name: "Inv", ImportFrom: "2026-01-01"}}); !errors.Is(err, domain.ErrValidation) {
+	if _, err := st.CreatePlaidMappings(ctx, item.ID, []domain.PlaidMapping{{PlaidAccountID: "inv1", Name: "Inv", ImportFrom: "2026-01-01"}}); !errors.Is(
+		err,
+		domain.ErrValidation,
+	) {
 		t.Fatalf("want validation for investment, got %v", err)
 	}
 	// Unsupported type rejected.
-	if _, err := st.CreatePlaidMappings(ctx, item.ID, []domain.PlaidMapping{{PlaidAccountID: "bad1", Name: "Loan", ImportFrom: "2026-01-01"}}); !errors.Is(err, domain.ErrValidation) {
+	if _, err := st.CreatePlaidMappings(ctx, item.ID, []domain.PlaidMapping{{PlaidAccountID: "bad1", Name: "Loan", ImportFrom: "2026-01-01"}}); !errors.Is(
+		err,
+		domain.ErrValidation,
+	) {
 		t.Fatalf("want validation for unsupported type, got %v", err)
 	}
 
@@ -149,7 +206,11 @@ func TestCreatePlaidMappingsAtomicAndValidation(t *testing.T) {
 	}
 	after, _ := st.ListAccounts(ctx, userID)
 	if len(after) != len(before) {
-		t.Fatalf("expected no new accounts on failure: before=%d after=%d", len(before), len(after))
+		t.Fatalf(
+			"expected no new accounts on failure: before=%d after=%d",
+			len(before),
+			len(after),
+		)
 	}
 	pa, _ := st.ListPlaidAccounts(ctx, item.ID)
 	for _, a := range pa {
@@ -159,7 +220,13 @@ func TestCreatePlaidMappingsAtomicAndValidation(t *testing.T) {
 	}
 
 	// Successful mapping.
-	created, err := st.CreatePlaidMappings(ctx, item.ID, []domain.PlaidMapping{{PlaidAccountID: "ok1", Name: "Good", ImportFrom: "2026-01-01"}})
+	created, err := st.CreatePlaidMappings(
+		ctx,
+		item.ID,
+		[]domain.PlaidMapping{
+			{PlaidAccountID: "ok1", Name: "Good", ImportFrom: "2026-01-01"},
+		},
+	)
 	if err != nil || len(created) != 1 {
 		t.Fatalf("create mapping: %+v %v", created, err)
 	}
@@ -220,10 +287,14 @@ func TestQueuePlaidJobIdempotence(t *testing.T) {
 		t.Fatal(err)
 	}
 	if follow2.ID != follow.ID {
-		t.Fatalf("should not create second queued follow-up: %d vs %d", follow2.ID, follow.ID)
+		t.Fatalf(
+			"should not create second queued follow-up: %d vs %d",
+			follow2.ID,
+			follow.ID,
+		)
 	}
 
-	// No due job after claim consumed queue? running exists so Claim returns not found for due queued unless time; follow-up run_after is future.
+	// The claimed job has a future run_after, so no other job is due.
 	if _, err := st.ClaimPlaidJob(ctx); !errors.Is(err, domain.ErrNotFound) {
 		// There might be none due; ErrNotFound is correct.
 		_ = err
@@ -237,7 +308,13 @@ func TestCSVImportRejectedForPlaidLinkedAccount(t *testing.T) {
 	item := mustPlaidItem(t, st, userID, "item-csv", []domain.PlaidAccount{{
 		PlaidAccountID: "pa-c", Name: "Checking", Type: "depository", Subtype: "checking", Currency: "CAD", Supported: true,
 	}})
-	created, err := st.CreatePlaidMappings(ctx, item.ID, []domain.PlaidMapping{{PlaidAccountID: "pa-c", Name: "Plaid Linked", ImportFrom: "2026-01-01"}})
+	created, err := st.CreatePlaidMappings(
+		ctx,
+		item.ID,
+		[]domain.PlaidMapping{
+			{PlaidAccountID: "pa-c", Name: "Plaid Linked", ImportFrom: "2026-01-01"},
+		},
+	)
 	if err != nil || len(created) != 1 {
 		t.Fatal(err)
 	}
@@ -260,7 +337,13 @@ func TestNeedsReviewExcludedFromTotalsAndDashboardCounts(t *testing.T) {
 	item := mustPlaidItem(t, st, userID, "item-rev", []domain.PlaidAccount{{
 		PlaidAccountID: "pa-r", Name: "Checking", Type: "depository", Subtype: "checking", Currency: "CAD", Supported: true,
 	}})
-	created, err := st.CreatePlaidMappings(ctx, item.ID, []domain.PlaidMapping{{PlaidAccountID: "pa-r", Name: "Review Acct", ImportFrom: "2026-01-01"}})
+	created, err := st.CreatePlaidMappings(
+		ctx,
+		item.ID,
+		[]domain.PlaidMapping{
+			{PlaidAccountID: "pa-r", Name: "Review Acct", ImportFrom: "2026-01-01"},
+		},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,9 +351,31 @@ func TestNeedsReviewExcludedFromTotalsAndDashboardCounts(t *testing.T) {
 
 	// One normal posted, one foreign-currency needs_review, one pending.
 	added := []domain.PlaidTransaction{
-		{PlaidTransactionID: "tx-ok", PlaidAccountID: "pa-r", Date: "2026-10-05", AmountMinor: -1000, Currency: "CAD", Payee: "OK"},
-		{PlaidTransactionID: "tx-fx", PlaidAccountID: "pa-r", Date: "2026-10-06", AmountMinor: -2000, Currency: "USD", Payee: "FX"},
-		{PlaidTransactionID: "tx-p", PlaidAccountID: "pa-r", Date: "2026-10-07", AmountMinor: -500, Currency: "CAD", Payee: "Pending", Pending: true},
+		{
+			PlaidTransactionID: "tx-ok",
+			PlaidAccountID:     "pa-r",
+			Date:               "2026-10-05",
+			AmountMinor:        -1000,
+			Currency:           "CAD",
+			Payee:              "OK",
+		},
+		{
+			PlaidTransactionID: "tx-fx",
+			PlaidAccountID:     "pa-r",
+			Date:               "2026-10-06",
+			AmountMinor:        -2000,
+			Currency:           "USD",
+			Payee:              "FX",
+		},
+		{
+			PlaidTransactionID: "tx-p",
+			PlaidAccountID:     "pa-r",
+			Date:               "2026-10-07",
+			AmountMinor:        -500,
+			Currency:           "CAD",
+			Payee:              "Pending",
+			Pending:            true,
+		},
 	}
 	if _, _, _, _, err := st.ApplyPlaidPage(ctx, item.ID, added, nil, nil, "c1", false); err != nil {
 		t.Fatal(err)
@@ -313,7 +418,13 @@ func TestApplyPlaidPageInsertTombstoneAndUserEditPreservation(t *testing.T) {
 	item := mustPlaidItem(t, st, userID, "item-apply", []domain.PlaidAccount{{
 		PlaidAccountID: "pa-a", Name: "Checking", Type: "depository", Subtype: "checking", Currency: "CAD", Supported: true,
 	}})
-	created, err := st.CreatePlaidMappings(ctx, item.ID, []domain.PlaidMapping{{PlaidAccountID: "pa-a", Name: "Apply Acct", ImportFrom: "2026-01-01"}})
+	created, err := st.CreatePlaidMappings(
+		ctx,
+		item.ID,
+		[]domain.PlaidMapping{
+			{PlaidAccountID: "pa-a", Name: "Apply Acct", ImportFrom: "2026-01-01"},
+		},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +445,8 @@ func TestApplyPlaidPageInsertTombstoneAndUserEditPreservation(t *testing.T) {
 	// User edits payee and amount on pending row.
 	editedPayee := "My Coffee"
 	editedAmt := int64(-1300)
-	if _, err := st.UpdateTransaction(ctx, pendingID, domain.TransactionPatch{Payee: &editedPayee, AmountMinor: &editedAmt}); err != nil {
+	patch := domain.TransactionPatch{Payee: &editedPayee, AmountMinor: &editedAmt}
+	if _, err := st.UpdateTransaction(ctx, pendingID, patch); err != nil {
 		t.Fatal(err)
 	}
 
@@ -374,7 +486,10 @@ func TestApplyPlaidPageInsertTombstoneAndUserEditPreservation(t *testing.T) {
 	if _, _, _, _, err := st.ApplyPlaidPage(ctx, item.ID, nil, nil, []domain.PlaidRemoved{{PlaidTransactionID: "p1-posted", PlaidAccountID: "pa-a"}}, "c4", false); err != nil {
 		t.Fatal(err)
 	}
-	page, _ = st.ListTransactions(ctx, domain.TransactionFilter{UserID: userID, IncludeDeleted: true})
+	page, _ = st.ListTransactions(
+		ctx,
+		domain.TransactionFilter{UserID: userID, IncludeDeleted: true},
+	)
 	if len(page.Transactions) != 1 || page.Transactions[0].DeletedBy != "bank" {
 		t.Fatalf("expected bank tombstone: %+v", page.Transactions)
 	}
@@ -399,7 +514,10 @@ func TestApplyPlaidPageInsertTombstoneAndUserEditPreservation(t *testing.T) {
 	}}, nil, nil, "c6", false); err != nil {
 		t.Fatal(err)
 	}
-	page, _ = st.ListTransactions(ctx, domain.TransactionFilter{UserID: userID, IncludeDeleted: true})
+	page, _ = st.ListTransactions(
+		ctx,
+		domain.TransactionFilter{UserID: userID, IncludeDeleted: true},
+	)
 	if page.Transactions[0].DeletedBy != "user" {
 		t.Fatalf("user tombstone must remain: %+v", page.Transactions[0])
 	}
@@ -413,7 +531,17 @@ func TestPlaidLinkedAccountStaysLinkedWhenItemNeedsReconnect(t *testing.T) {
 	item := mustPlaidItem(t, st, userID, "item-reconnect", []domain.PlaidAccount{{
 		PlaidAccountID: "pa-rec", Name: "Checking", Type: "depository", Subtype: "checking", Currency: "CAD", Supported: true,
 	}})
-	created, err := st.CreatePlaidMappings(ctx, item.ID, []domain.PlaidMapping{{PlaidAccountID: "pa-rec", Name: "Reconnect Acct", ImportFrom: "2026-01-01"}})
+	created, err := st.CreatePlaidMappings(
+		ctx,
+		item.ID,
+		[]domain.PlaidMapping{
+			{
+				PlaidAccountID: "pa-rec",
+				Name:           "Reconnect Acct",
+				ImportFrom:     "2026-01-01",
+			},
+		},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
