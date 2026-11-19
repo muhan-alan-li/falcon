@@ -37,7 +37,10 @@ func ValidateAccount(a *Account) error {
 		return Invalid("name", "name is required")
 	}
 	if len(a.Name) > MaxAccountName {
-		return Invalid("name", fmt.Sprintf("name must be at most %d characters", MaxAccountName))
+		return Invalid(
+			"name",
+			fmt.Sprintf("name must be at most %d characters", MaxAccountName),
+		)
 	}
 	if !a.Type.Valid() {
 		return Invalid("type", "type must be chequing, savings, or credit_card")
@@ -53,6 +56,7 @@ func ValidateAccount(a *Account) error {
 	return nil
 }
 
+// ValidCurrency reports whether c is an upper-case ISO 4217 code.
 func ValidCurrency(c string) bool {
 	if len(c) != 3 {
 		return false
@@ -72,7 +76,10 @@ func ValidateLabelName(name string) (string, error) {
 		return "", Invalid("name", "name is required")
 	}
 	if len(name) > MaxLabelName {
-		return "", Invalid("name", fmt.Sprintf("name must be at most %d characters", MaxLabelName))
+		return "", Invalid(
+			"name",
+			fmt.Sprintf("name must be at most %d characters", MaxLabelName),
+		)
 	}
 	return name, nil
 }
@@ -95,7 +102,10 @@ func ValidateTransaction(t *Transaction) error {
 		return Invalid("payee", "payee is required")
 	}
 	if len(t.Payee) > MaxPayee {
-		return Invalid("payee", fmt.Sprintf("payee must be at most %d characters", MaxPayee))
+		return Invalid(
+			"payee",
+			fmt.Sprintf("payee must be at most %d characters", MaxPayee),
+		)
 	}
 	if len(t.Memo) > MaxMemo {
 		return Invalid("memo", fmt.Sprintf("memo must be at most %d characters", MaxMemo))
@@ -107,6 +117,7 @@ func ValidateTransaction(t *Transaction) error {
 	return nil
 }
 
+// ValidateDate checks a YYYY-MM-DD value.
 func ValidateDate(value, field string) error {
 	if _, err := time.Parse(DateLayout, value); err != nil {
 		return Invalid(field, "date must use YYYY-MM-DD")
@@ -114,6 +125,7 @@ func ValidateDate(value, field string) error {
 	return nil
 }
 
+// ValidateMonth checks a YYYY-MM value.
 func ValidateMonth(value string) error {
 	_, err := time.Parse(MonthLayout, value)
 	if err != nil {

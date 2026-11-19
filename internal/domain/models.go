@@ -2,6 +2,7 @@ package domain
 
 import "time"
 
+// AccountType is the kind of account.
 type AccountType string
 
 const (
@@ -18,6 +19,7 @@ func (t AccountType) Valid() bool {
 	return false
 }
 
+// Account is one bank account of a user.
 type Account struct {
 	ID          int64       `json:"id"`
 	UserID      int64       `json:"user_id"`
@@ -29,6 +31,7 @@ type Account struct {
 	CreatedAt   time.Time   `json:"created_at"`
 }
 
+// Import is one stored statement file.
 type Import struct {
 	ID          int64     `json:"id"`
 	AccountID   int64     `json:"account_id"`
@@ -43,6 +46,7 @@ type Import struct {
 	ImportedAt  time.Time `json:"imported_at"`
 }
 
+// Label is one spending category of a user.
 type Label struct {
 	ID        int64     `json:"id"`
 	UserID    int64     `json:"user_id"`
@@ -50,11 +54,13 @@ type Label struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// LabelWithCount is a label and the number of its transactions.
 type LabelWithCount struct {
 	Label
 	TransactionCount int `json:"transaction_count"`
 }
 
+// Transaction is one bank transaction.
 type Transaction struct {
 	ID                  int64      `json:"id"`
 	AccountID           int64      `json:"account_id"`
@@ -106,6 +112,7 @@ type TransactionFilter struct {
 	Sort           string
 }
 
+// TransactionPage is one page of a transaction query.
 type TransactionPage struct {
 	Transactions  []Transaction `json:"transactions"`
 	TotalCount    int           `json:"total_count"`
@@ -130,6 +137,7 @@ type TransactionPatch struct {
 	Reviewed          *bool
 }
 
+// Budget is one monthly amount for a label.
 type Budget struct {
 	LabelID     int64     `json:"label_id"`
 	LabelName   string    `json:"label_name,omitempty"`
@@ -137,6 +145,7 @@ type Budget struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
+// CategorySpend is the spend of one label in a month.
 type CategorySpend struct {
 	LabelID            *int64 `json:"label_id"`
 	LabelName          string `json:"label_name"`
@@ -149,12 +158,14 @@ type CategorySpend struct {
 	SharePct           int    `json:"share_pct"`
 }
 
+// MerchantSpend is the spend of one payee in a month.
 type MerchantSpend struct {
 	Payee            string `json:"payee"`
 	SpendMinor       int64  `json:"spend_minor"`
 	TransactionCount int    `json:"transaction_count"`
 }
 
+// Dashboard holds the totals of one month.
 type Dashboard struct {
 	Month                string          `json:"month"`
 	Days                 int             `json:"days"`

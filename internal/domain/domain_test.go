@@ -91,3 +91,24 @@ func TestParseMoneyInput(t *testing.T) {
 		}
 	}
 }
+
+func TestCSVCell(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"", ""},
+		{"Store", "Store"},
+		{"=1+1", "'=1+1"},
+		{"+1", "'+1"},
+		{"@SUM(A1)", "'@SUM(A1)"},
+		{"-1+1", "'-1+1"},
+		{"=cmd|' /C calc'!A0", "'=cmd|' /C calc'!A0"},
+		{"\tDDE", "'\tDDE"},
+		{"\rCMD", "'\rCMD"},
+		{"Cafe 100", "Cafe 100"},
+		{"12.34", "12.34"},
+	}
+	for _, c := range cases {
+		if got := domain.CSVCell(c.in); got != c.want {
+			t.Errorf("CSVCell(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}

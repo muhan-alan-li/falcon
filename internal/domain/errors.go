@@ -25,6 +25,7 @@ func (e *ValidationError) Error() string {
 
 func (e *ValidationError) Unwrap() error { return ErrValidation }
 
+// Invalid returns a validation error for one field.
 func Invalid(field, message string) error {
 	return &ValidationError{Field: field, Message: message}
 }
