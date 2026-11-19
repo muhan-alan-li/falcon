@@ -31,9 +31,16 @@ func scanImport(row rowScanner) (domain.Import, error) {
 const importColumns = `id, account_id, file_name, stored_path, sha256, format,
 	period_start, period_end, row_count, imported_at`
 
-func (s *Store) FindImportBySHA(ctx context.Context, sha string) (domain.Import, error) {
+// FindImportBySHAForAccount returns the import of one file into one account.
+// The same file in another account is a different import.
+func (s *Store) FindImportBySHAForAccount(
+	ctx context.Context,
+	accountID int64,
+	sha string,
+) (domain.Import, error) {
 	return scanImport(s.DB.QueryRowContext(ctx,
-		`SELECT `+importColumns+` FROM imports WHERE sha256 = ?`, sha))
+		`SELECT `+importColumns+` FROM imports WHERE account_id = ? AND sha256 = ?`,
+		accountID, sha))
 }
 
 func (s *Store) GetImport(ctx context.Context, id int64) (domain.Import, error) {
@@ -67,7 +74,11 @@ func (s *Store) ListImports(ctx context.Context, userID int64) ([]domain.Import,
 }
 
 // CreateImport writes one import record and all of its rows in one transaction.
-func (s *Store) CreateImport(ctx context.Context, imp domain.Import, txs []domain.Transaction) (int64, error) {
+func (s *Store) CreateImport(
+	ctx context.Context,
+	imp domain.Import,
+	txs []domain.Transaction,
+) (int64, error) {
 	for i := range txs {
 		if err := domain.ValidateTransaction(&txs[i]); err != nil {
 			return 0, err

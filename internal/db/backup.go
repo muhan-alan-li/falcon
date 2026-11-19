@@ -18,7 +18,7 @@ func (s *Store) Backup(ctx context.Context, outPath string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(abs), 0o700); err != nil {
 		return err
 	}
 	if _, err := os.Stat(abs); err == nil {
@@ -30,6 +30,9 @@ func (s *Store) Backup(ctx context.Context, outPath string) error {
 	}
 	if _, err := os.Stat(abs); err != nil {
 		return fmt.Errorf("backup file was not written: %w", err)
+	}
+	if err := os.Chmod(abs, 0o600); err != nil {
+		return err
 	}
 	return nil
 }

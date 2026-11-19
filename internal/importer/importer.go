@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,6 +44,7 @@ type Format struct {
 	Label string `json:"label"`
 }
 
+// Options describes one import request. Data holds the file bytes.
 type Options struct {
 	FilePath    string
 	FileName    string
@@ -54,6 +56,7 @@ type Options struct {
 	PeriodEnd   *string
 }
 
+// Result reports one stored import.
 type Result struct {
 	ImportID   int64
 	RowCount   int
@@ -70,8 +73,13 @@ type DuplicateError struct {
 }
 
 func (e *DuplicateError) Error() string {
-	return fmt.Sprintf("import refused: %s for account %s was imported on %s (sha256 %s)",
-		e.FileName, e.AccountName, e.FirstImportedAt.UTC().Format(domain.DateLayout), shortHash(e.SHA256))
+	return fmt.Sprintf(
+		"import refused: %s for account %s was imported on %s (sha256 %s)",
+		e.FileName,
+		e.AccountName,
+		e.FirstImportedAt.UTC().Format(domain.DateLayout),
+		shortHash(e.SHA256),
+	)
 }
 
 func shortHash(sha string) string {
@@ -96,6 +104,7 @@ func ProfileNames() []string {
 	return names
 }
 
+// GetProfile returns the parser for a format name.
 func GetProfile(name string) (Profile, bool) {
 	p, ok := profiles[name]
 	return p, ok
@@ -129,8 +138,13 @@ func Run(ctx context.Context, st *db.Store, cfg config.Config, opts Options) (Re
 		return Result{}, err
 	}
 	if account.Format == "" {
-		return Result{}, domain.Invalid("format",
-			fmt.Sprintf("account %q has no format; set the account format", account.Name))
+		return Result{}, domain.Invalid(
+			"format",
+			fmt.Sprintf(
+				"account %q has no format; set the account format",
+				account.Name,
+			),
+		)
 	}
 	profile, ok := GetProfile(account.Format)
 	if !ok {
@@ -161,7 +175,7 @@ func Run(ctx context.Context, st *db.Store, cfg config.Config, opts Options) (Re
 	sum := sha256.Sum256(data)
 	sha := hex.EncodeToString(sum[:])
 
-	existing, err := st.FindImportBySHA(ctx, sha)
+	existing, err := st.FindImportBySHAForAccount(ctx, account.ID, sha)
 	if err == nil {
 		return Result{}, &DuplicateError{
 			FileName:        sourceName,
@@ -201,12 +215,13 @@ func Run(ctx context.Context, st *db.Store, cfg config.Config, opts Options) (Re
 
 	base := filepath.Base(sourceName)
 	base = strings.ReplaceAll(base, " ", "_")
-	storedRel := filepath.Join("imports", sha+"-"+base)
+	// The account id keeps two accounts apart when they import the same file.
+	storedRel := filepath.Join("imports", strconv.FormatInt(account.ID, 10), sha+"-"+base)
 	storedAbs := filepath.Join(cfg.DataDir, storedRel)
-	if err := os.MkdirAll(filepath.Dir(storedAbs), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(storedAbs), 0o700); err != nil {
 		return Result{}, err
 	}
-	if err := os.WriteFile(storedAbs, data, 0o644); err != nil {
+	if err := os.WriteFile(storedAbs, data, 0o600); err != nil {
 		return Result{}, err
 	}
 
@@ -222,9 +237,15 @@ func Run(ctx context.Context, st *db.Store, cfg config.Config, opts Options) (Re
 	}
 	importID, err := st.CreateImport(ctx, imp, txs)
 	if err != nil {
-		os.Remove(storedAbs)
+		// On a conflict another import owns this file path. Keep it.
+		if !errors.Is(err, domain.ErrConflict) {
+			os.Remove(storedAbs)
+		}
 		if errors.Is(err, domain.ErrConflict) {
-			return Result{}, fmt.Errorf("import refused: the file hash is already recorded (sha256 %s)", shortHash(sha))
+			return Result{}, fmt.Errorf(
+				"import refused: the file hash is already recorded (sha256 %s)",
+				shortHash(sha),
+			)
 		}
 		return Result{}, err
 	}
@@ -246,7 +267,10 @@ func resolveAccount(ctx context.Context, st *db.Store, opts Options) (domain.Acc
 			return domain.Account{}, err
 		}
 		if opts.UserID > 0 && account.UserID != opts.UserID {
-			return domain.Account{}, domain.Invalid("account", "account belongs to another user")
+			return domain.Account{}, domain.Invalid(
+				"account",
+				"account belongs to another user",
+			)
 		}
 		return account, nil
 	}

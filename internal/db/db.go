@@ -28,7 +28,8 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+	// The database holds bank transactions. Keep it private to this user.
+	if err := os.MkdirAll(filepath.Dir(abs), 0o700); err != nil {
 		return nil, err
 	}
 	dsn := "file:" + abs +
@@ -42,6 +43,11 @@ func Open(path string) (*Store, error) {
 	sqlDB.SetMaxOpenConns(1)
 	sqlDB.SetMaxIdleConns(1)
 	if err := sqlDB.Ping(); err != nil {
+		sqlDB.Close()
+		return nil, err
+	}
+	// SQLite creates the file with the umask. Tighten an existing file too.
+	if err := os.Chmod(abs, 0o600); err != nil {
 		sqlDB.Close()
 		return nil, err
 	}
@@ -81,8 +87,11 @@ func (s *Store) Migrate(ctx context.Context) error {
 	sort.Strings(names)
 	for _, name := range names {
 		var exists int
-		err := s.DB.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, name).Scan(&exists)
+		err := s.DB.QueryRowContext(
+			ctx,
+			`SELECT COUNT(*) FROM schema_migrations WHERE version = ?`,
+			name,
+		).Scan(&exists)
 		if err != nil {
 			return err
 		}
@@ -142,7 +151,6 @@ func (s *Store) ApplyScript(ctx context.Context, script string) error {
 // Now returns the stored timestamp format.
 func Now() string { return time.Now().UTC().Format(time.RFC3339) }
 
-// checkForeignKeys reports a row that points to a missing parent row.
 func checkForeignKeys(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
 	if err != nil {

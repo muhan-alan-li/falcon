@@ -12,7 +12,11 @@ import (
 // LatestDashboardMonth returns the latest month with included transactions in
 // one user. If accountID is not nil, it limits the search to that account.
 // If no row exists, it returns the current month in YYYY-MM.
-func (s *Store) LatestDashboardMonth(ctx context.Context, userID int64, accountID *int64) (string, error) {
+func (s *Store) LatestDashboardMonth(
+	ctx context.Context,
+	userID int64,
+	accountID *int64,
+) (string, error) {
 	query := `
 		SELECT MAX(posted_on)
 		FROM transactions
@@ -27,7 +31,7 @@ func (s *Store) LatestDashboardMonth(ctx context.Context, userID int64, accountI
 	if err := s.DB.QueryRowContext(ctx, query, args...).Scan(&posted); err != nil {
 		return "", mapErr(err)
 	}
-	if posted.Valid && posted.String != "" {
+	if posted.Valid && len(posted.String) >= 7 {
 		return posted.String[:7], nil
 	}
 	return parseNow().Format(domain.MonthLayout), nil
@@ -36,7 +40,11 @@ func (s *Store) LatestDashboardMonth(ctx context.Context, userID int64, accountI
 // DashboardMonths returns the months with included rows in one user. The
 // order is newest first. If accountID is not nil, it limits the list to that
 // account.
-func (s *Store) DashboardMonths(ctx context.Context, userID int64, accountID *int64) ([]string, error) {
+func (s *Store) DashboardMonths(
+	ctx context.Context,
+	userID int64,
+	accountID *int64,
+) ([]string, error) {
 	query := `
 		SELECT DISTINCT substr(posted_on, 1, 7) AS month
 		FROM transactions
@@ -68,7 +76,12 @@ func (s *Store) DashboardMonths(ctx context.Context, userID int64, accountID *in
 }
 
 // Dashboard builds the data for one calendar month for one user.
-func (s *Store) Dashboard(ctx context.Context, userID int64, month string, accountID *int64) (domain.Dashboard, error) {
+func (s *Store) Dashboard(
+	ctx context.Context,
+	userID int64,
+	month string,
+	accountID *int64,
+) (domain.Dashboard, error) {
 	if err := domain.ValidateMonth(month); err != nil {
 		return domain.Dashboard{}, err
 	}
@@ -242,7 +255,8 @@ func (s *Store) Dashboard(ctx context.Context, userID int64, month string, accou
 		}
 	}
 	if d.TotalBudgetMinor > 0 {
-		d.BudgetPct = int((d.BudgetedSpendMinor*100 + d.TotalBudgetMinor/2) / d.TotalBudgetMinor)
+		rounded := d.BudgetedSpendMinor*100 + d.TotalBudgetMinor/2
+		d.BudgetPct = int(rounded / d.TotalBudgetMinor)
 		if d.BudgetPct < 0 {
 			d.BudgetPct = 0
 		}

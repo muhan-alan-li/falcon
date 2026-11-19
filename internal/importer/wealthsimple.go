@@ -87,7 +87,11 @@ func (WealthsimpleCA) Parse(data []byte, accountCurrencies ...string) ([]Row, er
 	return rows, nil
 }
 
-func parseWealthsimpleRecord(record []string, index map[string]int, accountCurrency string) (Row, error) {
+func parseWealthsimpleRecord(
+	record []string,
+	index map[string]int,
+	accountCurrency string,
+) (Row, error) {
 	field := func(name string) (string, error) {
 		i := index[name]
 		if i >= len(record) {

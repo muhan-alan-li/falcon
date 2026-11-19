@@ -93,7 +93,10 @@ func (s *Store) GetTransaction(ctx context.Context, id int64) (domain.Transactio
 	return scanTransaction(row)
 }
 
-func (s *Store) CreateTransaction(ctx context.Context, t domain.Transaction) (domain.Transaction, error) {
+func (s *Store) CreateTransaction(
+	ctx context.Context,
+	t domain.Transaction,
+) (domain.Transaction, error) {
 	if err := domain.ValidateTransaction(&t); err != nil {
 		return domain.Transaction{}, err
 	}
@@ -109,7 +112,10 @@ func (s *Store) CreateTransaction(ctx context.Context, t domain.Transaction) (do
 	if t.LabelID != nil {
 		label, err := s.GetLabel(ctx, *t.LabelID)
 		if err != nil {
-			return domain.Transaction{}, domain.Invalid("label_id", "label does not exist")
+			return domain.Transaction{}, domain.Invalid(
+				"label_id",
+				"label does not exist",
+			)
 		}
 		if label.UserID != account.UserID {
 			return domain.Transaction{}, domain.Invalid("label_id",
@@ -135,7 +141,11 @@ func (s *Store) CreateTransaction(ctx context.Context, t domain.Transaction) (do
 	return s.GetTransaction(ctx, id)
 }
 
-func (s *Store) UpdateTransaction(ctx context.Context, id int64, p domain.TransactionPatch) (domain.Transaction, error) {
+func (s *Store) UpdateTransaction(
+	ctx context.Context,
+	id int64,
+	p domain.TransactionPatch,
+) (domain.Transaction, error) {
 	current, err := s.GetTransaction(ctx, id)
 	if err != nil {
 		return domain.Transaction{}, err
@@ -149,11 +159,17 @@ func (s *Store) UpdateTransaction(ctx context.Context, id int64, p domain.Transa
 	edited := current.UserEditedFields
 	if p.AccountID != nil && *p.AccountID != current.AccountID {
 		if current.Source == "plaid" {
-			return domain.Transaction{}, fmt.Errorf("%w: cannot change account for a plaid transaction", domain.ErrConflict)
+			return domain.Transaction{}, fmt.Errorf(
+				"%w: cannot change account for a plaid transaction",
+				domain.ErrConflict,
+			)
 		}
 		next, err := s.GetAccount(ctx, *p.AccountID)
 		if err != nil {
-			return domain.Transaction{}, domain.Invalid("account_id", "account does not exist")
+			return domain.Transaction{}, domain.Invalid(
+				"account_id",
+				"account does not exist",
+			)
 		}
 		if next.UserID != account.UserID {
 			return domain.Transaction{}, domain.Invalid("account_id",
@@ -237,7 +253,10 @@ func (s *Store) UpdateTransaction(ctx context.Context, id int64, p domain.Transa
 	if p.LabelID != nil {
 		label, err := s.GetLabel(ctx, *p.LabelID)
 		if err != nil {
-			return domain.Transaction{}, domain.Invalid("label_id", "label does not exist")
+			return domain.Transaction{}, domain.Invalid(
+				"label_id",
+				"label does not exist",
+			)
 		}
 		if label.UserID != account.UserID {
 			return domain.Transaction{}, domain.Invalid("label_id",
@@ -264,8 +283,12 @@ func (s *Store) UpdateTransaction(ctx context.Context, id int64, p domain.Transa
 	sets = append(sets, "updated_at = ?")
 	args = append(args, parseNow().Format(timeLayout))
 	args = append(args, id)
-	_, err = s.DB.ExecContext(ctx,
-		`UPDATE transactions SET `+strings.Join(sets, ", ")+` WHERE id = ? AND deleted_at IS NULL`,
+	_, err = s.DB.ExecContext(
+		ctx,
+		`UPDATE transactions SET `+strings.Join(
+			sets,
+			", ",
+		)+` WHERE id = ? AND deleted_at IS NULL`,
 		args...)
 	if err != nil {
 		return domain.Transaction{}, mapErr(err)
@@ -299,9 +322,13 @@ func hasEditedField(fields, name string) bool {
 
 func (s *Store) SoftDeleteTransaction(ctx context.Context, id int64) error {
 	now := parseNow().Format(timeLayout)
-	res, err := s.DB.ExecContext(ctx,
+	res, err := s.DB.ExecContext(
+		ctx,
 		`UPDATE transactions SET deleted_at = ?, deleted_by = 'user', updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
-		now, now, id)
+		now,
+		now,
+		id,
+	)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -340,7 +367,10 @@ func (s *Store) SoftDeleteTransactions(ctx context.Context, ids []int64) (int, e
 	return int(n), nil
 }
 
-func (s *Store) ListTransactions(ctx context.Context, f domain.TransactionFilter) (domain.TransactionPage, error) {
+func (s *Store) ListTransactions(
+	ctx context.Context,
+	f domain.TransactionFilter,
+) (domain.TransactionPage, error) {
 	where, args := buildWhere(f)
 	page := domain.TransactionPage{
 		Transactions: []domain.Transaction{},
@@ -385,7 +415,10 @@ func buildWhere(f domain.TransactionFilter) (string, []any) {
 		clauses = append(clauses, "t.deleted_at IS NULL")
 	}
 	if f.UserID > 0 {
-		clauses = append(clauses, "EXISTS (SELECT 1 FROM accounts a2 WHERE a2.id = t.account_id AND a2.user_id = ?)")
+		clauses = append(
+			clauses,
+			"EXISTS (SELECT 1 FROM accounts a2 WHERE a2.id = t.account_id AND a2.user_id = ?)",
+		)
 		args = append(args, f.UserID)
 	}
 	if f.AccountID != nil {

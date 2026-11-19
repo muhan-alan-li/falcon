@@ -53,7 +53,11 @@ func TestAmexParsePaymentRow(t *testing.T) {
 	for _, row := range rows {
 		if row.ExternalID == "10000000000000000000003" {
 			if row.AmountMinor != 98501 {
-				t.Fatalf("payment AmountMinor = %d; want %d", row.AmountMinor, 98501)
+				t.Fatalf(
+					"payment AmountMinor = %d; want %d",
+					row.AmountMinor,
+					98501,
+				)
 			}
 			return
 		}

@@ -41,7 +41,8 @@ func TestBudgetSetListReplaceAndDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, err = st.ListBudgets(ctx, userID)
-	if err != nil || len(list) != 1 || list[0].LabelID != moved.ID || list[0].AmountMinor != 5000 {
+	if err != nil || len(list) != 1 || list[0].LabelID != moved.ID ||
+		list[0].AmountMinor != 5000 {
 		t.Fatalf("unexpected budgets: %+v %v", list, err)
 	}
 	if err := st.DeleteBudget(ctx, moved.ID); err != nil {
@@ -128,10 +129,12 @@ func TestDashboardBuildsSummaryCategoriesAndBudgets(t *testing.T) {
 	if foodRow.MonthlyBudgetMinor == nil || *foodRow.MonthlyBudgetMinor != 10000 {
 		t.Fatalf("unexpected food budget: %+v", foodRow)
 	}
-	if foodRow.RemainingMinor == nil || *foodRow.RemainingMinor != -3000 || foodRow.OverBudgetByMinor != 3000 {
+	if foodRow.RemainingMinor == nil || *foodRow.RemainingMinor != -3000 ||
+		foodRow.OverBudgetByMinor != 3000 {
 		t.Fatalf("unexpected food budget status: %+v", foodRow)
 	}
-	if d.TotalBudgetMinor != 10000 || d.BudgetedSpendMinor != 13000 || d.UnbudgetedSpendMinor != 2500 {
+	if d.TotalBudgetMinor != 10000 || d.BudgetedSpendMinor != 13000 ||
+		d.UnbudgetedSpendMinor != 2500 {
 		t.Fatalf("unexpected budget totals: %+v", d)
 	}
 	if d.OverBudgetCount != 1 || d.OverBudgetMinor != 3000 || d.BudgetPct != 100 {
@@ -197,14 +200,16 @@ func TestDashboardSplitsStatementPeriodByMonth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sep.MoneyOut != 15000 || sep.TransactionCount != 1 || len(sep.Recent) != 1 || sep.Recent[0].Payee != "Store Sep" {
+	if sep.MoneyOut != 15000 || sep.TransactionCount != 1 || len(sep.Recent) != 1 ||
+		sep.Recent[0].Payee != "Store Sep" {
 		t.Fatalf("unexpected september dashboard: %+v", sep)
 	}
 	oct, err := st.Dashboard(ctx, userID, "2026-10", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if oct.MoneyOut != 2000 || oct.TransactionCount != 1 || len(oct.Recent) != 1 || oct.Recent[0].Payee != "Store Oct" {
+	if oct.MoneyOut != 2000 || oct.TransactionCount != 1 || len(oct.Recent) != 1 ||
+		oct.Recent[0].Payee != "Store Oct" {
 		t.Fatalf("unexpected october dashboard: %+v", oct)
 	}
 }
@@ -213,7 +218,16 @@ func TestDashboardAccountFilter(t *testing.T) {
 	st := newStore(t)
 	ctx := context.Background()
 	a1 := mustAccount(t, st, "Amex")
-	a2, err := st.CreateAccount(ctx, domain.Account{UserID: a1.UserID, Name: "Visa", Type: domain.AccountCreditCard, Currency: "CAD", Format: domain.FormatAmexCA})
+	a2, err := st.CreateAccount(
+		ctx,
+		domain.Account{
+			UserID:   a1.UserID,
+			Name:     "Visa",
+			Type:     domain.AccountCreditCard,
+			Currency: "CAD",
+			Format:   domain.FormatAmexCA,
+		},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +245,8 @@ func TestDashboardAccountFilter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.MoneyOut != 1000 || d.TransactionCount != 1 || len(d.Recent) != 1 || d.Recent[0].Payee != "A1" {
+	if d.MoneyOut != 1000 || d.TransactionCount != 1 || len(d.Recent) != 1 ||
+		d.Recent[0].Payee != "A1" {
 		t.Fatalf("unexpected filtered dashboard: %+v", d)
 	}
 }
@@ -257,10 +272,12 @@ func TestDashboardZeroBudgetStillCountsAsBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.BudgetCount != 1 || d.TotalBudgetMinor != 0 || d.OverBudgetCount != 1 || d.OverBudgetMinor != 100 {
+	if d.BudgetCount != 1 || d.TotalBudgetMinor != 0 || d.OverBudgetCount != 1 ||
+		d.OverBudgetMinor != 100 {
 		t.Fatalf("unexpected zero budget data: %+v", d)
 	}
-	if len(d.Categories) != 1 || d.Categories[0].MonthlyBudgetMinor == nil || *d.Categories[0].MonthlyBudgetMinor != 0 {
+	if len(d.Categories) != 1 || d.Categories[0].MonthlyBudgetMinor == nil ||
+		*d.Categories[0].MonthlyBudgetMinor != 0 {
 		t.Fatalf("unexpected zero budget category: %+v", d.Categories)
 	}
 }
@@ -269,7 +286,16 @@ func TestLatestDashboardMonth(t *testing.T) {
 	st := newStore(t)
 	ctx := context.Background()
 	a1 := mustAccount(t, st, "Amex")
-	a2, err := st.CreateAccount(ctx, domain.Account{UserID: a1.UserID, Name: "Visa", Type: domain.AccountCreditCard, Currency: "CAD", Format: domain.FormatAmexCA})
+	a2, err := st.CreateAccount(
+		ctx,
+		domain.Account{
+			UserID:   a1.UserID,
+			Name:     "Visa",
+			Type:     domain.AccountCreditCard,
+			Currency: "CAD",
+			Format:   domain.FormatAmexCA,
+		},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -44,7 +44,10 @@ func (s *Store) ListBudgets(ctx context.Context, userID int64) ([]domain.Budget,
 
 func (s *Store) SetBudget(ctx context.Context, labelID, amountMinor int64) (domain.Budget, error) {
 	if amountMinor < 0 {
-		return domain.Budget{}, domain.Invalid("amount_minor", "budget must be zero or more")
+		return domain.Budget{}, domain.Invalid(
+			"amount_minor",
+			"budget must be zero or more",
+		)
 	}
 	label, err := s.GetLabel(ctx, labelID)
 	if err != nil {

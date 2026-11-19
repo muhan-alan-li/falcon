@@ -22,10 +22,17 @@ func (s *Store) CreateAccount(ctx context.Context, a domain.Account) (domain.Acc
 		return domain.Account{}, err
 	}
 	a.CreatedAt = parseNow()
-	res, err := s.DB.ExecContext(ctx,
+	res, err := s.DB.ExecContext(
+		ctx,
 		`INSERT INTO accounts (user_id, name, type, currency, format, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?)`,
-		a.UserID, a.Name, string(a.Type), a.Currency, a.Format, a.CreatedAt.UTC().Format(timeLayout))
+		a.UserID,
+		a.Name,
+		string(a.Type),
+		a.Currency,
+		a.Format,
+		a.CreatedAt.UTC().Format(timeLayout),
+	)
 	if err != nil {
 		return domain.Account{}, mapErr(err)
 	}
@@ -38,14 +45,21 @@ func (s *Store) CreateAccount(ctx context.Context, a domain.Account) (domain.Acc
 }
 
 func (s *Store) GetAccount(ctx context.Context, id int64) (domain.Account, error) {
-	return scanAccount(s.DB.QueryRowContext(ctx,
+	return scanAccount(s.DB.QueryRowContext(
+		ctx,
 		`SELECT id, user_id, name, type, currency, format, `+accountPlaidLinked+` AS plaid_linked, created_at
-		 FROM accounts WHERE id = ?`, id))
+		 FROM accounts WHERE id = ?`,
+		id,
+	))
 }
 
 // GetAccountByName returns one account by name for one user.
 // A zero userID searches every user and fails on a duplicate name.
-func (s *Store) GetAccountByName(ctx context.Context, userID int64, name string) (domain.Account, error) {
+func (s *Store) GetAccountByName(
+	ctx context.Context,
+	userID int64,
+	name string,
+) (domain.Account, error) {
 	query := `SELECT id, user_id, name, type, currency, format, ` + accountPlaidLinked + ` AS plaid_linked, created_at
 		FROM accounts WHERE name = ?`
 	args := []any{name}
@@ -114,7 +128,16 @@ func scanAccount(row rowScanner) (domain.Account, error) {
 		plaidLinked int
 		created     string
 	)
-	err := row.Scan(&a.ID, &a.UserID, &a.Name, &typ, &a.Currency, &a.Format, &plaidLinked, &created)
+	err := row.Scan(
+		&a.ID,
+		&a.UserID,
+		&a.Name,
+		&typ,
+		&a.Currency,
+		&a.Format,
+		&plaidLinked,
+		&created,
+	)
 	if err != nil {
 		return domain.Account{}, mapErr(err)
 	}

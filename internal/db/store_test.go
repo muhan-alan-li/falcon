@@ -3,10 +3,13 @@ package db_test
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/muhan-alan-li/falcon/db/migrations"
 	"github.com/muhan-alan-li/falcon/internal/db"
 	"github.com/muhan-alan-li/falcon/internal/domain"
 )
@@ -165,7 +168,8 @@ func TestTransactionsStartUnreviewedAndFilter(t *testing.T) {
 	}
 
 	reviewed := true
-	if _, err := st.UpdateTransaction(ctx, first.ID, domain.TransactionPatch{Reviewed: &reviewed}); err != nil {
+	patch := domain.TransactionPatch{Reviewed: &reviewed}
+	if _, err := st.UpdateTransaction(ctx, first.ID, patch); err != nil {
 		t.Fatal(err)
 	}
 	page, err = st.ListTransactions(ctx, domain.TransactionFilter{Reviewed: &unreviewed})
@@ -240,7 +244,7 @@ func TestImportAndDuplicateHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := st.FindImportBySHA(ctx, "abc")
+	got, err := st.FindImportBySHAForAccount(ctx, acct.ID, "abc")
 	if err != nil || got.ID != id || got.RowCount != 1 {
 		t.Fatalf("unexpected import: %+v %v", got, err)
 	}
@@ -250,6 +254,48 @@ func TestImportAndDuplicateHash(t *testing.T) {
 	_, err = st.CreateImport(ctx, imp, txs)
 	if !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("want conflict, got %v", err)
+	}
+}
+
+// TestImportSameHashInAnotherAccount proves that two accounts can import the
+// same file. The hash is unique per account, not for the whole database.
+func TestImportSameHashInAnotherAccount(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	first := mustAccount(t, st, "Amex")
+	second := mustAccount(t, st, "Visa")
+	mk := func(acct domain.Account) (domain.Import, []domain.Transaction) {
+		return domain.Import{
+			AccountID: acct.ID, FileName: "a.csv", StoredPath: "imports/a.csv",
+			SHA256: "abc", Format: domain.FormatAmexCA, ImportedAt: time.Now().UTC(),
+		}, []domain.Transaction{{
+			AccountID: acct.ID, PostedOn: "2026-10-28", AmountMinor: -1000,
+			Currency: "CAD", Payee: "Store",
+		}}
+	}
+	impA, txA := mk(first)
+	if _, err := st.CreateImport(ctx, impA, txA); err != nil {
+		t.Fatal(err)
+	}
+	impB, txB := mk(second)
+	if _, err := st.CreateImport(ctx, impB, txB); err != nil {
+		t.Fatalf("second account must accept the same file: %v", err)
+	}
+	gotA, err := st.FindImportBySHAForAccount(ctx, first.ID, "abc")
+	if err != nil || gotA.AccountID != first.ID {
+		t.Fatalf("first import: %+v %v", gotA, err)
+	}
+	gotB, err := st.FindImportBySHAForAccount(ctx, second.ID, "abc")
+	if err != nil || gotB.AccountID != second.ID {
+		t.Fatalf("second import: %+v %v", gotB, err)
+	}
+	// A third account has no import of this file.
+	third := mustAccount(t, st, "Mastercard")
+	if _, err := st.FindImportBySHAForAccount(ctx, third.ID, "abc"); !errors.Is(
+		err,
+		domain.ErrNotFound,
+	) {
+		t.Fatalf("third account: want ErrNotFound, got %v", err)
 	}
 }
 
@@ -353,5 +399,98 @@ func TestBackupWritesFile(t *testing.T) {
 	defer other.Close()
 	if _, err := other.ListAccounts(context.Background(), 0); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestMigrationRebuildsImportsPerAccount proves the upgrade path for 0008: a
+// database with the old global unique hash keeps its rows, then accepts the
+// same file in a second account.
+func TestMigrationRebuildsImportsPerAccount(t *testing.T) {
+	ctx := context.Background()
+	st, err := db.Open(filepath.Join(t.TempDir(), "budget.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+
+	// Build the schema as it existed before 0008.
+	if _, err := st.DB.ExecContext(ctx, `CREATE TABLE schema_migrations (
+		version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	names, err := fs.ReadDir(migrations.FS, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied := 0
+	for _, e := range names {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".sql") || e.Name() >= "0008" {
+			continue
+		}
+		body, err := migrations.FS.ReadFile(e.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.ApplyScript(ctx, string(body)); err != nil {
+			t.Fatalf("%s: %v", e.Name(), err)
+		}
+		if _, err := st.DB.ExecContext(ctx,
+			`INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`,
+			e.Name(), "2026-01-01T00:00:00Z"); err != nil {
+			t.Fatal(err)
+		}
+		applied++
+	}
+	if applied != 7 {
+		t.Fatalf("applied %d migrations, want 7", applied)
+	}
+
+	// One import row under the old schema.
+	for _, q := range []string{
+		`INSERT INTO users (id, name, created_at) VALUES (1, 'Alex', '2026-01-01T00:00:00Z')`,
+		`INSERT INTO accounts (id, user_id, name, type, currency, format, created_at)
+		 VALUES (1, 1, 'Amex', 'credit_card', 'CAD', 'amex_ca', '2026-01-01T00:00:00Z')`,
+		`INSERT INTO accounts (id, user_id, name, type, currency, format, created_at)
+		 VALUES (2, 1, 'Visa', 'credit_card', 'CAD', 'amex_ca', '2026-01-01T00:00:00Z')`,
+		`INSERT INTO imports (id, account_id, file_name, stored_path, sha256,
+		                      period_start, period_end, row_count, imported_at, format)
+		 VALUES (7, 1, 'a.csv', 'imports/1/abc-a.csv', 'abc', NULL, NULL, 3,
+		         '2026-01-01T00:00:00Z', 'amex_ca')`,
+	} {
+		if _, err := st.DB.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	got, err := st.GetImport(ctx, 7)
+	if err != nil {
+		t.Fatalf("the row must survive the rebuild: %v", err)
+	}
+	if got.SHA256 != "abc" || got.RowCount != 3 || got.AccountID != 1 ||
+		got.Format != domain.FormatAmexCA {
+		t.Fatalf("rebuilt row = %+v", got)
+	}
+	if _, err := st.DB.ExecContext(ctx, `PRAGMA foreign_key_check`); err != nil {
+		t.Fatalf("foreign keys: %v", err)
+	}
+
+	// The same hash in another account is accepted now.
+	imp := domain.Import{
+		AccountID: 2, FileName: "a.csv", StoredPath: "imports/2/abc-a.csv",
+		SHA256: "abc", Format: domain.FormatAmexCA, ImportedAt: time.Now().UTC(),
+	}
+	if _, err := st.CreateImport(ctx, imp, nil); err != nil {
+		t.Fatalf("second account must accept the same file: %v", err)
+	}
+	// The same hash in the same account is still a conflict.
+	dup := imp
+	dup.AccountID = 1
+	dup.StoredPath = "imports/1/abc-a.csv"
+	if _, err := st.CreateImport(ctx, dup, nil); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("want a conflict in the same account, got %v", err)
 	}
 }
