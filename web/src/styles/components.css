@@ -312,6 +312,12 @@ button.link-small {
   accent-color: var(--accent);
 }
 
+.checkbox-hit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .filter-grid {
   display: flex;
   flex-wrap: wrap;

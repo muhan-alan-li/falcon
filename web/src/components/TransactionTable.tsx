@@ -196,25 +196,29 @@ export function TransactionTable({
             key: "select",
             headerClassName: "cell-check",
             header: (
-              <input
-                type="checkbox"
-                className="checkbox"
-                checked={allSelected}
-                onChange={toggleAll}
-                aria-label="Select all"
-              />
+              <label className="checkbox-hit">
+                <input
+                  type="checkbox"
+                  className="checkbox"
+                  checked={allSelected}
+                  onChange={toggleAll}
+                  aria-label="Select all"
+                />
+              </label>
             ),
             cellClassName: "cell-check",
             render: (transaction) => (
-              <input
-                type="checkbox"
-                name="ids"
-                value={transaction.id}
-                checked={selected.has(transaction.id)}
-                onChange={() => toggleOne(transaction.id)}
-                className="checkbox"
-                aria-label={`Select ${transaction.payee}`}
-              />
+              <label className="checkbox-hit">
+                <input
+                  type="checkbox"
+                  name="ids"
+                  value={transaction.id}
+                  checked={selected.has(transaction.id)}
+                  onChange={() => toggleOne(transaction.id)}
+                  className="checkbox"
+                  aria-label={`Select ${transaction.payee}`}
+                />
+              </label>
             ),
           } satisfies PaginatedTableColumn<Transaction>,
         ]

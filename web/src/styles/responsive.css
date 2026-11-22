@@ -377,3 +377,610 @@
     grid-template-columns: 1fr;
   }
 }
+
+/*
+ * Touch sizing for small screens. Controls are at least 44px high and form
+ * text is 16px, so iOS does not zoom on focus. The desktop layout is not
+ * changed.
+ */
+@media (max-width: 720px) {
+  html {
+    font-size: 16px;
+  }
+
+  .shell {
+    padding-inline: 18px;
+  }
+
+  .header-inner {
+    display: grid;
+    grid-template-areas:
+      "brand user"
+      "nav nav";
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px 16px;
+    padding-block: 12px;
+  }
+
+  .brand {
+    grid-area: brand;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .site-nav {
+    grid-area: nav;
+    display: flex;
+    width: 100%;
+    flex-wrap: nowrap;
+    gap: 0 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .site-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .site-nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: 2px;
+    font-size: 12px;
+    letter-spacing: 0.04em;
+  }
+
+  .user-picker {
+    grid-area: user;
+    width: 100%;
+    gap: 10px;
+  }
+
+  .user-picker .field-label {
+    font-size: 11px;
+  }
+
+  .user-picker .select {
+    flex: 1;
+    min-width: 0;
+    height: 44px;
+    font-size: 16px;
+  }
+
+  .main {
+    padding-block: 20px 40px;
+  }
+
+  .page-head {
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+
+  .page-actions {
+    gap: 10px;
+  }
+
+  .card,
+  .form-card {
+    padding: 16px;
+  }
+
+  .panel {
+    padding: 14px 16px;
+  }
+
+  .eyebrow {
+    font-size: 12px;
+  }
+
+  .lede {
+    margin-top: 10px;
+    font-size: 16px;
+  }
+
+  .section-title {
+    font-size: 1.2rem;
+  }
+
+  .muted {
+    font-size: 13px;
+  }
+
+  .btn,
+  .btn-sm,
+  .btn-xs {
+    height: auto;
+    min-height: 44px;
+    padding: 0 18px;
+    font-size: 14px;
+    line-height: 1.2;
+  }
+
+  .btn-sm,
+  .btn-xs {
+    padding-inline: 14px;
+  }
+
+  .link-small,
+  button.link-small {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 6px;
+    font-size: 12px;
+    letter-spacing: 0.04em;
+  }
+
+  .field {
+    gap: 8px;
+  }
+
+  .field-label {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+  }
+
+  .input,
+  .select {
+    height: 44px;
+    padding-inline: 12px;
+    font-size: 16px;
+  }
+
+  .input-compact,
+  .select-compact {
+    height: 44px;
+    font-size: 16px;
+  }
+
+  .select-compact {
+    min-width: 0;
+  }
+
+  .check-field {
+    gap: 10px;
+    min-height: 44px;
+    font-size: 14px;
+  }
+
+  .checkbox {
+    width: 22px;
+    height: 22px;
+  }
+
+  .filter-grid {
+    gap: 14px;
+  }
+
+  .filter-actions {
+    flex: 1 1 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+    min-height: 0;
+    padding-bottom: 0;
+  }
+
+  .filter-actions .btn,
+  .filter-actions .link-small {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .filter-more summary {
+    min-height: 44px;
+    font-size: 11px;
+  }
+
+  .filter-more[open] summary {
+    margin-bottom: 8px;
+  }
+
+  .inline-form {
+    gap: 14px;
+    padding: 14px 16px;
+  }
+
+  .inline-form .btn {
+    width: 100%;
+  }
+
+  .form-actions {
+    gap: 10px;
+    margin-top: 20px;
+  }
+
+  .dropzone {
+    min-height: 120px;
+    gap: 10px;
+    padding: 20px;
+  }
+
+  .dropzone-hint {
+    font-size: 14px;
+  }
+
+  .dropzone-file {
+    font-size: 12px;
+  }
+
+  .notice {
+    padding: 14px 16px;
+    font-size: 14px;
+  }
+
+  .stat {
+    padding: 16px;
+  }
+
+  .stat-value {
+    font-size: 1.4rem;
+  }
+
+  .stat-note {
+    font-size: 12px;
+  }
+
+  .period-bar {
+    gap: 16px;
+    padding: 16px;
+  }
+
+  .period-form {
+    gap: 12px;
+  }
+
+  .period-range {
+    font-size: 1.3rem;
+  }
+
+  .dashboard-frame {
+    padding: 16px;
+  }
+
+  .dashboard-frame .stat-grid {
+    gap: 16px;
+  }
+
+  .dashboard-frame .stat-value {
+    font-size: 1.4rem;
+  }
+
+  .category-meta {
+    gap: 6px;
+    font-size: 12px;
+  }
+
+  .pie-legend {
+    gap: 4px;
+  }
+
+  .pie-legend-item {
+    grid-template-columns: 12px minmax(0, 1fr) auto;
+    gap: 10px;
+    min-height: 48px;
+    padding: 8px;
+    font-size: 14px;
+  }
+
+  .pie-swatch {
+    width: 12px;
+    height: 12px;
+  }
+
+  .pie-meta {
+    font-size: 12px;
+  }
+
+  .data-table {
+    font-size: 14px;
+  }
+
+  .data-table th {
+    padding: 12px 14px;
+    font-size: 11px;
+  }
+
+  .data-table td {
+    padding: 14px;
+  }
+
+  .data-table-compact th,
+  .data-table-compact td {
+    padding: 10px 12px;
+  }
+
+  .empty {
+    padding: 32px 16px;
+    font-size: 14px;
+  }
+
+  .empty-title {
+    font-size: 12px;
+  }
+
+  .source {
+    font-size: 11px;
+  }
+
+  .row-sub {
+    font-size: 12px;
+  }
+
+  .chip {
+    min-height: 24px;
+    padding: 2px 8px;
+    font-size: 11px;
+  }
+
+  .review-actions {
+    width: 100%;
+  }
+
+  .review-input {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .pager {
+    gap: 10px 12px;
+    margin-top: 16px;
+  }
+
+  .pager > .btn {
+    flex: 1 1 0;
+  }
+
+  .pager-count {
+    order: 3;
+    flex: 1 1 100%;
+    font-size: 11px;
+  }
+
+  .pager-size {
+    order: 4;
+    width: 100%;
+    margin-left: 0;
+    gap: 10px;
+  }
+
+  .pager-size .select {
+    flex: 1;
+  }
+
+  .pager .btn-danger {
+    order: 5;
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .txn-table tbody tr {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    gap: 6px 10px;
+    padding: 14px 16px;
+  }
+
+  .txn-table .cell-check {
+    width: 44px;
+  }
+
+  .checkbox-hit {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .txn-table .cell-date {
+    font-size: 12px;
+  }
+
+  .txn-table .cell-amount {
+    font-size: 16px;
+  }
+
+  .txn-table .payee-button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .txn-table .cell-label {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+
+  .txn-table .cell-actions {
+    grid-column: 1 / -1;
+    grid-row: 4;
+  }
+
+  .txn-table .select-compact {
+    width: 100%;
+    max-width: none;
+  }
+
+  .txn-table .row-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+
+  .txn-table .row-actions .link-small,
+  .label-table .row-actions .link-small {
+    justify-content: center;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--pill);
+    background: var(--surface);
+  }
+
+  .label-table tbody tr {
+    gap: 10px 12px;
+    padding: 14px 16px;
+  }
+
+  .label-table .table-name-form {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .label-table .table-name-form .input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+  }
+
+  .label-table .table-name-form .btn {
+    flex: 0 0 auto;
+  }
+
+  .label-table td:nth-child(2) {
+    grid-column: 1 / -1;
+  }
+
+  .label-table td:nth-child(2)::before {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--muted);
+    content: "Monthly budget";
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .label-table td.cell-actions {
+    grid-column: 1 / -1;
+  }
+
+  .label-table td.cell-actions:empty {
+    display: none;
+  }
+
+  .label-table .row-actions {
+    justify-content: flex-end;
+  }
+
+  .import-table tbody tr {
+    gap: 8px 12px;
+    padding: 14px 16px;
+  }
+
+  .import-table td:nth-child(2),
+  .import-table td:nth-child(3) {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+
+  .import-table td:nth-child(2)::before,
+  .import-table td:nth-child(3)::before {
+    display: block;
+    color: var(--muted);
+    content: "Account";
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .import-table td:nth-child(3)::before {
+    content: "Period";
+  }
+
+  .import-table td:nth-child(4)::after,
+  .import-table td:nth-child(5)::before {
+    font-size: 11px;
+  }
+
+  .detail-pane .pane-head {
+    padding: 14px 16px;
+  }
+
+  .detail-pane .pane-body {
+    padding: 16px;
+  }
+
+  .detail-pane .pane-title {
+    font-size: 1.2rem;
+  }
+
+  .detail-list {
+    gap: 8px 16px;
+    font-size: 14px;
+  }
+
+  .detail-list dt {
+    font-size: 11px;
+  }
+
+  .detail-pane .form-grid {
+    gap: 14px;
+  }
+
+  .setup-panel {
+    padding: 16px;
+  }
+
+  .setup-form .field {
+    flex: 1 1 100%;
+  }
+
+  .setup-form .btn {
+    width: 100%;
+  }
+
+  .labels-summary {
+    min-height: 56px;
+    padding: 14px 16px;
+  }
+
+  .labels-summary-meta {
+    font-size: 13px;
+  }
+
+  .labels-body {
+    padding: 0 16px 16px;
+  }
+
+  .review-panel {
+    padding: 14px;
+  }
+
+  .review-card {
+    padding: 16px;
+  }
+
+  .review-amount {
+    font-size: 20px;
+  }
+
+  .review-fields {
+    gap: 14px;
+  }
+
+  .review-card-actions {
+    margin-top: 20px;
+  }
+
+  .review-hint {
+    font-size: 12px;
+  }
+
+  .site-footer {
+    gap: 8px 16px;
+    padding-block: 18px 28px;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 380px) {
+  .site-nav {
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    justify-content: start;
+    gap: 0 16px;
+  }
+}
