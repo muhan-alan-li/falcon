@@ -24,6 +24,9 @@ type Options struct {
 	// AllowedEmails limits the app to these verified emails. An empty list
 	// admits nobody. The server refuses to start with an empty list.
 	AllowedEmails []string
+	// ConnectionsEmails limits the Connections view to these emails.
+	// Other users see the Import view. An empty list disables Connections.
+	ConnectionsEmails []string
 	// Plaid serves the Plaid routes. It is nil when Plaid is off.
 	Plaid *plaid.Service
 }
@@ -62,6 +65,7 @@ type api struct {
 	st            *db.Store
 	devUserEmail  string
 	allowed       map[string]struct{}
+	connections   map[string]struct{}
 	plaid         *plaid.Service
 	linkTokenRate *linkTokenRateLimiter
 }
@@ -74,6 +78,7 @@ func New(st *db.Store, opts Options) http.Handler {
 		st:            st,
 		devUserEmail:  strings.ToLower(strings.TrimSpace(opts.DevUserEmail)),
 		allowed:       emailSet(opts.AllowedEmails),
+		connections:   emailSet(opts.ConnectionsEmails),
 		plaid:         opts.Plaid,
 		linkTokenRate: newLinkTokenRateLimiter(),
 	}
@@ -214,8 +219,9 @@ func (a *api) me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, domain.Session{
-		User:         user,
-		Users:        users,
-		PlaidEnabled: a.plaidAvailable(),
+		User:               user,
+		Users:              users,
+		PlaidEnabled:       a.plaidAvailable(),
+		ConnectionsEnabled: a.connectionsEnabled(user),
 	})
 }

@@ -199,7 +199,8 @@ type User struct {
 
 // Session is the identity of one request and every user that the request can view.
 type Session struct {
-	User         User   `json:"user"`
-	Users        []User `json:"users"`
-	PlaidEnabled bool   `json:"plaid_enabled"`
+	User               User   `json:"user"`
+	Users              []User `json:"users"`
+	PlaidEnabled       bool   `json:"plaid_enabled"`
+	ConnectionsEnabled bool   `json:"connections_enabled"`
 }

@@ -56,6 +56,7 @@ The README lists the three checks. These are the rules behind them:
 - The token must name this team as the issuer, be signed with RS256, and use a
   key of at least 2048 bits.
 - An empty `BUDGET_ALLOWED_EMAILS` stops the server, unless dev-trust is on.
+- `BUDGET_CONNECTIONS_EMAILS` selects the Connections view. Other users see the Import view. Both views read the same data.
 - A request never creates a user. Provisioning is an explicit operator step.
 - `--dev-trust-local` lets a request with no token pass. Use it for local work
   only.

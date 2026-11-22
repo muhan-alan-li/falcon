@@ -50,3 +50,12 @@ func TestLoadReadsAllowedEmails(t *testing.T) {
 		t.Fatalf("AllowedEmails = %#v, want %#v", cfg.AllowedEmails, want)
 	}
 }
+
+func TestLoadReadsConnectionsEmails(t *testing.T) {
+	t.Setenv("BUDGET_CONNECTIONS_EMAILS", " A@Example.com , b@example.com ")
+	cfg := config.Load()
+	want := []string{"a@example.com", "b@example.com"}
+	if !reflect.DeepEqual(cfg.ConnectionsEmails, want) {
+		t.Fatalf("ConnectionsEmails = %#v, want %#v", cfg.ConnectionsEmails, want)
+	}
+}

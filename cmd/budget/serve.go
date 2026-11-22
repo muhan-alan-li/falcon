@@ -153,9 +153,10 @@ func runServe(cfg config.Config, args []string) error {
 	}
 	root := http.NewServeMux()
 	root.Handle("/api/v1/", api.New(st, api.Options{
-		DevUserEmail:  *devUser,
-		AllowedEmails: allowedEmails,
-		Plaid:         svc,
+		DevUserEmail:      *devUser,
+		AllowedEmails:     allowedEmails,
+		ConnectionsEmails: cfg.ConnectionsEmails,
+		Plaid:             svc,
 	}))
 	root.Handle("/", web.New())
 	handler := httpx.SameOriginGuardExempt(root, http.MethodPost, "/api/v1/plaid/webhook")

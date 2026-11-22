@@ -102,7 +102,7 @@ function legacyPath(pathname: string): string {
     case "/setup":
       return "/review";
     case "/imports":
-      return "/transactions";
+      return "/imports";
     default:
       return pathname;
   }

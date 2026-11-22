@@ -256,6 +256,41 @@ func TestAuthMeReportsPlaidEnabled(t *testing.T) {
 	}
 }
 
+func TestAuthMeReportsConnectionsEnabled(t *testing.T) {
+	st, _, svc := newHandlerWithPlaid(t)
+	cases := []struct {
+		name   string
+		emails []string
+		want   bool
+	}{
+		{"listed", []string{testEmail}, true},
+		{"not listed", []string{"sam@example.com"}, false},
+		{"empty", nil, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := api.New(st, api.Options{
+				DevUserEmail:      testEmail,
+				AllowedEmails:     testAllowedEmails,
+				ConnectionsEmails: tc.emails,
+				Plaid:             svc,
+			})
+			rec := doJSON(t, h, "GET", "/api/v1/auth/me", nil)
+			if rec.Code != 200 {
+				t.Fatalf("want 200 got %d: %s", rec.Code, rec.Body.String())
+			}
+			session := decode[domain.Session](t, rec)
+			if session.ConnectionsEnabled != tc.want {
+				t.Fatalf(
+					"connections_enabled = %t, want %t",
+					session.ConnectionsEnabled,
+					tc.want,
+				)
+			}
+		})
+	}
+}
+
 func TestPlaidWebhookAcceptsSignedEventAndDeduplicates(t *testing.T) {
 	st, h, svc := newHandlerWithPlaid(t)
 	ctx := context.Background()

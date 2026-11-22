@@ -13,6 +13,17 @@ func (a *api) plaidAvailable() bool {
 	return a.plaid != nil && a.plaid.Available()
 }
 
+// connectionsEnabled reports whether the signed-in user sees the Connections view.
+// Plaid must be available and the user email must be in the list.
+func (a *api) connectionsEnabled(user domain.User) bool {
+	if !a.plaidAvailable() {
+		return false
+	}
+	email := strings.ToLower(strings.TrimSpace(user.Email))
+	_, ok := a.connections[email]
+	return ok
+}
+
 func (a *api) requirePlaid(w http.ResponseWriter) bool {
 	if !a.plaidAvailable() {
 		writeErrorCode(

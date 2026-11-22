@@ -8,7 +8,8 @@ const NAV = [
   { to: "transactions", label: "Transactions" },
 ];
 
-const PLAID_NAV = { to: "connections", label: "Connections" };
+const CONNECTIONS_NAV = { to: "connections", label: "Connections" };
+const IMPORTS_NAV = { to: "imports", label: "Imports" };
 
 interface LayoutProps {
   children: ReactNode;
@@ -34,7 +35,10 @@ export function Layout({
             Budget
           </Link>
           <nav className="site-nav" aria-label="Main">
-            {(session.plaid_enabled ? [...NAV, PLAID_NAV] : NAV).map((item) => (
+            {[
+              ...NAV,
+              session.connections_enabled ? CONNECTIONS_NAV : IMPORTS_NAV,
+            ].map((item) => (
               <NavLink
                 key={item.to}
                 to={`/u/${userId}/${item.to}`}

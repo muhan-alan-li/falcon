@@ -224,6 +224,7 @@ describe("TransactionsPage", () => {
               { id: 2, name: "Sam", email: "sam@example.com" },
             ],
             plaid_enabled: true,
+            connections_enabled: true,
           }}
         >
           <Routes>

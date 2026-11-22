@@ -82,6 +82,7 @@ policy. The `budget` CLI commands read the database directly and need no token.
 | `--cf-team` | `BUDGET_ACCESS_TEAM_DOMAIN` | Team domain. Both team and audience enable the guard. |
 | `--cf-aud` | `BUDGET_ACCESS_AUDIENCE` | Application audience tag (AUD). |
 | `--allowed-emails` | `BUDGET_ALLOWED_EMAILS` | Comma-separated emails that may use the app. Empty stops the server, unless dev-trust is on. |
+| — | `BUDGET_CONNECTIONS_EMAILS` | Comma-separated emails that see the Connections view. Other users see the Import view. |
 | `--dev-trust-local` | `BUDGET_DEV_TRUST_LOCAL` | Let a request with no token pass. Development only. |
 | `--dev-user` | `BUDGET_DEV_USER` | The email that a request without a token acts as. Use it with `--dev-trust-local`. |
 

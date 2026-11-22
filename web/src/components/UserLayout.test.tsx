@@ -24,6 +24,8 @@ const session = {
     { id: 1, name: "Alex", email: "alex.work@example.com" },
     { id: 3, name: "Sam", email: "sam@example.com" },
   ],
+  plaid_enabled: true,
+  connections_enabled: false,
 };
 
 afterEach(() => {
@@ -31,12 +33,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderUsers(path: string) {
+function renderUsers(path: string, data = session) {
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL) => {
       if (String(input).includes("/api/v1/auth/me")) {
-        return json(session);
+        return json(data);
       }
       return json({ error: { code: "not_found", message: "not found" } });
     }),
@@ -80,5 +82,30 @@ describe("UserLayout", () => {
     renderUsers("/u/99/transactions");
 
     expect(await screen.findByText("Dashboard page")).toBeInTheDocument();
+  });
+
+  it("shows Imports when Connections is disabled", async () => {
+    renderUsers("/u/1/transactions");
+
+    expect(
+      await screen.findByRole("link", { name: "Imports" }),
+    ).toHaveAttribute("href", "/u/1/imports");
+    expect(
+      screen.queryByRole("link", { name: "Connections" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows Connections when Connections is enabled", async () => {
+    renderUsers("/u/1/transactions", {
+      ...session,
+      connections_enabled: true,
+    });
+
+    expect(
+      await screen.findByRole("link", { name: "Connections" }),
+    ).toHaveAttribute("href", "/u/1/connections");
+    expect(
+      screen.queryByRole("link", { name: "Imports" }),
+    ).not.toBeInTheDocument();
   });
 });

@@ -31,6 +31,11 @@ type Config struct {
 	// admits nobody, so the server refuses to start without one.
 	AllowedEmails []string
 
+	// ConnectionsEmails limits the Connections view to these verified emails.
+	// The value comes from BUDGET_CONNECTIONS_EMAILS as a comma-separated list.
+	// Other users see the Import view.
+	ConnectionsEmails []string
+
 	// DevTrustLocal lets a request with no Access token pass. Development only.
 	DevTrustLocal bool
 
@@ -53,13 +58,14 @@ type Config struct {
 // Load reads the configuration from the environment.
 func Load() Config {
 	return Config{
-		DataDir:          envOr("BUDGET_DATA_DIR", DefaultDataDir),
-		Addr:             envOr("BUDGET_ADDR", DefaultAddr),
-		AccessTeamDomain: os.Getenv("BUDGET_ACCESS_TEAM_DOMAIN"),
-		AccessAudience:   os.Getenv("BUDGET_ACCESS_AUDIENCE"),
-		AllowedEmails:    ParseEmails(os.Getenv("BUDGET_ALLOWED_EMAILS")),
-		DevTrustLocal:    envBool("BUDGET_DEV_TRUST_LOCAL"),
-		DevUserEmail:     os.Getenv("BUDGET_DEV_USER"),
+		DataDir:           envOr("BUDGET_DATA_DIR", DefaultDataDir),
+		Addr:              envOr("BUDGET_ADDR", DefaultAddr),
+		AccessTeamDomain:  os.Getenv("BUDGET_ACCESS_TEAM_DOMAIN"),
+		AccessAudience:    os.Getenv("BUDGET_ACCESS_AUDIENCE"),
+		AllowedEmails:     ParseEmails(os.Getenv("BUDGET_ALLOWED_EMAILS")),
+		ConnectionsEmails: ParseEmails(os.Getenv("BUDGET_CONNECTIONS_EMAILS")),
+		DevTrustLocal:     envBool("BUDGET_DEV_TRUST_LOCAL"),
+		DevUserEmail:      os.Getenv("BUDGET_DEV_USER"),
 
 		PlaidEnabled:      envBool("BUDGET_PLAID_ENABLED"),
 		PlaidEnv:          strings.TrimSpace(os.Getenv("BUDGET_PLAID_ENV")),
