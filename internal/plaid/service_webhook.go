@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/muhan-alan-li/falcon/internal/domain"
 )
@@ -21,6 +22,19 @@ func (s *Service) HandleWebhook(ctx context.Context, payload Webhook) error {
 			return nil
 		}
 		return err
+	}
+	if s.logf != nil {
+		errCode := ""
+		if payload.Error != nil {
+			errCode = payload.Error.ErrorCode
+		}
+		s.logf(
+			"plaid webhook: item=%d type=%s code=%s error=%s",
+			item.ID,
+			payload.WebhookType,
+			payload.WebhookCode,
+			errCode,
+		)
 	}
 
 	switch strings.ToUpper(payload.WebhookType) {
@@ -66,7 +80,7 @@ func (s *Service) handleItemWebhook(
 		}
 		switch errCode {
 		case "ITEM_LOGIN_REQUIRED":
-			return s.Store.UpdatePlaidItemStatus(
+			return s.setItemStatus(
 				ctx,
 				item.ID,
 				domain.PlaidItemLoginRequired,
@@ -81,10 +95,14 @@ func (s *Service) handleItemWebhook(
 			}
 			return s.Store.DeletePlaidAccounts(ctx, item.ID)
 		case "PENDING_DISCONNECT":
-			if err := s.Store.SetPlaidConsentExpiration(ctx, item.ID, stringPtr(payload.ConsentExpirationTime)); err != nil {
+			if err := s.Store.SetPlaidConsentExpiration(
+				ctx,
+				item.ID,
+				consentExpiration(payload.ConsentExpirationTime),
+			); err != nil {
 				return err
 			}
-			return s.Store.UpdatePlaidItemStatus(
+			return s.setItemStatus(
 				ctx,
 				item.ID,
 				domain.PlaidItemActive,
@@ -97,7 +115,7 @@ func (s *Service) handleItemWebhook(
 			} else {
 				msg = "institution is unavailable"
 			}
-			return s.Store.UpdatePlaidItemStatus(
+			return s.setItemStatus(
 				ctx,
 				item.ID,
 				domain.PlaidItemActive,
@@ -107,17 +125,21 @@ func (s *Service) handleItemWebhook(
 			return nil
 		}
 	case "PENDING_DISCONNECT":
-		if err := s.Store.SetPlaidConsentExpiration(ctx, item.ID, stringPtr(payload.ConsentExpirationTime)); err != nil {
+		if err := s.Store.SetPlaidConsentExpiration(
+			ctx,
+			item.ID,
+			consentExpiration(payload.ConsentExpirationTime),
+		); err != nil {
 			return err
 		}
-		return s.Store.UpdatePlaidItemStatus(
+		return s.setItemStatus(
 			ctx,
 			item.ID,
 			domain.PlaidItemActive,
 			"consent expires soon",
 		)
 	case "LOGIN_REPAIRED":
-		if err := s.Store.UpdatePlaidItemStatus(ctx, item.ID, domain.PlaidItemActive, ""); err != nil {
+		if err := s.setItemStatus(ctx, item.ID, domain.PlaidItemActive, ""); err != nil {
 			return err
 		}
 		_, err := s.QueueSync(ctx, item.ID, false)
@@ -143,4 +165,19 @@ func (s *Service) handleItemWebhook(
 	default:
 		return nil
 	}
+}
+
+// consentExpiration converts a Plaid time to the stored UTC format. A value
+// that does not parse is dropped, because the status change must not fail.
+func consentExpiration(raw string) *string {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return nil
+	}
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return nil
+	}
+	utc := parsed.UTC().Format(time.RFC3339)
+	return &utc
 }

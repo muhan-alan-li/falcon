@@ -144,7 +144,11 @@ func TestHTTPClientUpdateLinkTokenBody(t *testing.T) {
 
 	c := NewHTTPClientForBaseURL(srv.URL, "id", "secret", "", "https://example.test/return")
 	c.SetHTTPClient(srv.Client())
-	if _, err := c.CreateUpdateLinkToken(context.Background(), "access-token"); err != nil {
+	if _, err := c.CreateUpdateLinkToken(
+		context.Background(),
+		"access-token",
+		"budget-user-42",
+	); err != nil {
 		t.Fatalf("CreateUpdateLinkToken: %v", err)
 	}
 	if gotBody["access_token"] != "access-token" {
@@ -153,11 +157,23 @@ func TestHTTPClientUpdateLinkTokenBody(t *testing.T) {
 	if gotBody["redirect_uri"] != "https://example.test/return" {
 		t.Fatalf("redirect_uri = %#v", gotBody["redirect_uri"])
 	}
+	if gotBody["client_name"] != "Budget" || gotBody["language"] != "en" {
+		t.Fatalf(
+			"client_name = %#v language = %#v",
+			gotBody["client_name"],
+			gotBody["language"],
+		)
+	}
+	countries, _ := gotBody["country_codes"].([]any)
+	if len(countries) != 1 || countries[0] != "CA" {
+		t.Fatalf("country_codes = %#v", gotBody["country_codes"])
+	}
+	user, _ := gotBody["user"].(map[string]any)
+	if user["client_user_id"] != "budget-user-42" {
+		t.Fatalf("user = %#v", gotBody["user"])
+	}
 	if _, ok := gotBody["products"]; ok {
 		t.Fatalf("products must not be set: %#v", gotBody["products"])
-	}
-	if _, ok := gotBody["country_codes"]; ok {
-		t.Fatalf("country_codes must not be set: %#v", gotBody["country_codes"])
 	}
 	if _, ok := gotBody["transactions"]; ok {
 		t.Fatalf("transactions must not be set: %#v", gotBody["transactions"])

@@ -14,8 +14,8 @@ const plaidItemSelect = `
 	SELECT id, user_id, plaid_item_id, institution_id, institution_name,
 		access_token_enc, access_token_key_version, cursor, sync_loop_cursor, resync_requested,
 		initial_update_complete, historical_update_complete, status, consent_expiration_time,
-		last_synced_at, last_checked_at, last_accounts_check_at, last_failed_update, last_error,
-		created_at, updated_at
+		last_synced_at, last_checked_at, last_item_check_at, last_accounts_check_at,
+		last_failed_update, last_error, created_at, updated_at
 	FROM plaid_items`
 
 func scanPlaidItem(row rowScanner) (domain.PlaidItem, error) {
@@ -25,7 +25,7 @@ func scanPlaidItem(row rowScanner) (domain.PlaidItem, error) {
 		accessToken                                  []byte
 		cursor, lastError                            string
 		syncLoop, consent, lastChecked, lastAccounts sql.NullString
-		lastFailed, lastSynced                       sql.NullString
+		lastFailed, lastSynced, lastItemCheck        sql.NullString
 		createdAt, updatedAt                         string
 		resync, initialComplete, historicalComplete  int
 	)
@@ -33,7 +33,7 @@ func scanPlaidItem(row rowScanner) (domain.PlaidItem, error) {
 		&it.ID, &it.UserID, &it.PlaidItemID, &it.InstitutionID, &it.InstitutionName,
 		&accessToken, &it.AccessTokenKeyVersion, &cursor, &syncLoop, &resync,
 		&initialComplete, &historicalComplete, &status, &consent,
-		&lastSynced, &lastChecked, &lastAccounts, &lastFailed, &lastError,
+		&lastSynced, &lastChecked, &lastItemCheck, &lastAccounts, &lastFailed, &lastError,
 		&createdAt, &updatedAt,
 	)
 	if err != nil {
@@ -64,6 +64,10 @@ func scanPlaidItem(row rowScanner) (domain.PlaidItem, error) {
 	if lastChecked.Valid {
 		v := lastChecked.String
 		it.LastCheckedAt = &v
+	}
+	if lastItemCheck.Valid {
+		v := lastItemCheck.String
+		it.LastItemCheckAt = &v
 	}
 	if lastAccounts.Valid {
 		v := lastAccounts.String
@@ -110,8 +114,8 @@ func (s *Store) CreatePlaidItem(
 			access_token_enc, access_token_key_version, cursor, sync_loop_cursor, resync_requested,
 			initial_update_complete, historical_update_complete, status, consent_expiration_time,
 			last_synced_at, last_checked_at, last_accounts_check_at, last_failed_update, last_error,
-			created_at, updated_at
-		 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			status_changed_at, created_at, updated_at
+		 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		item.UserID,
 		item.PlaidItemID,
 		item.InstitutionID,
@@ -130,6 +134,7 @@ func (s *Store) CreatePlaidItem(
 		nullString(item.LastAccountsCheckAt),
 		nullString(item.LastFailedUpdate),
 		item.LastError,
+		now,
 		now,
 		now,
 	)
@@ -375,8 +380,12 @@ func (s *Store) UpdatePlaidItemStatus(
 ) error {
 	now := parseNow().Format(timeLayout)
 	res, err := s.DB.ExecContext(ctx,
-		`UPDATE plaid_items SET status = ?, last_error = ?, updated_at = ? WHERE id = ?`,
-		string(status), lastError, now, id)
+		`UPDATE plaid_items
+		 SET status = ?, last_error = ?,
+		     status_changed_at = CASE WHEN status <> ? THEN ? ELSE status_changed_at END,
+		     updated_at = ?
+		 WHERE id = ?`,
+		string(status), lastError, string(status), now, now, id)
 	return execOne(res, err)
 }
 
@@ -413,13 +422,27 @@ func (s *Store) SetPlaidItemChecked(
 	now := parseNow().Format(timeLayout)
 	res, err := s.DB.ExecContext(
 		ctx,
-		`UPDATE plaid_items SET last_checked_at = ?, last_failed_update = ?, updated_at = ? WHERE id = ?`,
+		`UPDATE plaid_items SET last_checked_at = ?, last_failed_update = ?, last_item_check_at = ?, updated_at = ? WHERE id = ?`,
 		nullString(lastChecked),
 		nullString(lastFailed),
+		now,
 		now,
 		id,
 	)
 	return execOne(res, err)
+}
+
+// ClearPlaidItemError clears the last error after a successful sync.
+func (s *Store) ClearPlaidItemError(ctx context.Context, id int64) error {
+	now := parseNow().Format(timeLayout)
+	_, err := s.DB.ExecContext(
+		ctx,
+		`UPDATE plaid_items SET last_error = '', updated_at = ? WHERE id = ? AND status = ?`,
+		now,
+		id,
+		string(domain.PlaidItemActive),
+	)
+	return mapErr(err)
 }
 
 func (s *Store) SetPlaidItemSynced(
@@ -518,9 +541,9 @@ func (s *Store) RevokePlaidItem(ctx context.Context, id int64) error {
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx, `
 		UPDATE plaid_items
-		SET access_token_enc = NULL, status = ?, last_error = ?, updated_at = ?
+		SET access_token_enc = NULL, status = ?, last_error = ?, status_changed_at = ?, updated_at = ?
 		WHERE id = ?`,
-		string(domain.PlaidItemRevoked), "revoked", now, id)
+		string(domain.PlaidItemRevoked), "revoked", now, now, id)
 	if err := execOneTx(res, err); err != nil {
 		return err
 	}

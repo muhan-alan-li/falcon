@@ -354,10 +354,13 @@ func (s *Store) MarkRunningPlaidJobsFailed(ctx context.Context) error {
 	return mapErr(err)
 }
 
-func (s *Store) QueueStalePlaidItems(ctx context.Context) (int, error) {
-	// Queue a job for each active Item with a token and no queued/running job
-	// when last_synced_at is NULL or older than 24 hours.
-	cutoff := parseNow().Add(-24 * time.Hour).UTC().Format(timeLayout)
+func (s *Store) QueueStalePlaidItems(ctx context.Context, olderThan time.Duration) (int, error) {
+	// Queue a job for each active Item with a token and no queued or running
+	// job when its last sync is older than olderThan.
+	if olderThan <= 0 {
+		olderThan = 24 * time.Hour
+	}
+	cutoff := parseNow().Add(-olderThan).UTC().Format(timeLayout)
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT id FROM plaid_items
 		WHERE status = ? AND access_token_enc IS NOT NULL

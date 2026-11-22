@@ -31,7 +31,7 @@ type fakePlaidClient struct {
 	getAccounts      func(ctx context.Context, accessToken string) ([]plaid.BankAccount, error)
 	syncTransactions func(ctx context.Context, accessToken, cursor string, count int, includeOriginalDescription bool) (plaid.SyncResponse, error)
 	removeItem       func(ctx context.Context, accessToken string) error
-	createUpdateLink func(ctx context.Context, accessToken string) (plaid.LinkTokenResponse, error)
+	createUpdateLink func(ctx context.Context, accessToken, userID string) (plaid.LinkTokenResponse, error)
 	getWebhookKey    func(ctx context.Context, keyID string) (ecdsa.PublicKey, error)
 }
 
@@ -123,10 +123,10 @@ func (f *fakePlaidClient) RemoveItem(ctx context.Context, accessToken string) er
 
 func (f *fakePlaidClient) CreateUpdateLinkToken(
 	ctx context.Context,
-	accessToken string,
+	accessToken, userID string,
 ) (plaid.LinkTokenResponse, error) {
 	if f.createUpdateLink != nil {
-		return f.createUpdateLink(ctx, accessToken)
+		return f.createUpdateLink(ctx, accessToken, userID)
 	}
 	return plaid.LinkTokenResponse{
 		LinkToken:  "update-link",

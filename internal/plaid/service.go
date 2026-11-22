@@ -64,6 +64,11 @@ func (s *Service) maxItems() int {
 	return config.DefaultPlaidMaxItems
 }
 
+// clientUserID returns the Plaid user ID for a local user.
+func clientUserID(userID int64) string {
+	return fmt.Sprintf("budget-user-%d", userID)
+}
+
 // CreateLinkToken creates a link token for a new Item.
 func (s *Service) CreateLinkToken(ctx context.Context, userID int64) (LinkTokenResponse, error) {
 	if !s.Available() {
@@ -76,9 +81,10 @@ func (s *Service) CreateLinkToken(ctx context.Context, userID int64) (LinkTokenR
 	if n >= s.maxItems() {
 		return LinkTokenResponse{}, errItemLimit(s.maxItems())
 	}
-	resp, err := s.Client.CreateLinkToken(ctx, LinkTokenRequest{
-		ClientUserID: fmt.Sprintf("budget-user-%d", userID),
-	})
+	resp, err := s.Client.CreateLinkToken(
+		ctx,
+		LinkTokenRequest{ClientUserID: clientUserID(userID)},
+	)
 	if err != nil {
 		return LinkTokenResponse{}, errExchangeFailed(
 			mapPlaidCallError(err, "could not create a link token").Error(),
@@ -211,11 +217,11 @@ func (s *Service) ListItems(ctx context.Context, userID int64) ([]domain.PlaidIt
 		return nil, err
 	}
 	for _, view := range items {
-		if !shouldRefreshItem(view.LastCheckedAt) {
-			continue
-		}
 		item, err := s.Store.GetPlaidItem(ctx, view.ID)
 		if err != nil {
+			continue
+		}
+		if !shouldRefreshItem(item.LastItemCheckAt) {
 			continue
 		}
 		token, err := s.DecryptItemToken(item)
@@ -227,6 +233,7 @@ func (s *Service) ListItems(ctx context.Context, userID int64) ([]domain.PlaidIt
 			s.logf("plaid item check failed: item=%d err=%v", item.ID, err)
 			continue
 		}
+		s.applyItemError(ctx, item, resp.Item.Error)
 		var lastChecked, lastFailed *string
 		if resp.Status != nil && resp.Status.Transactions != nil {
 			lastChecked = formatPlaidTime(resp.Status.Transactions.LastSuccessfulUpdate)
@@ -238,6 +245,64 @@ func (s *Service) ListItems(ctx context.Context, userID int64) ([]domain.PlaidIt
 		}
 	}
 	return s.Store.ListPlaidItems(ctx, userID)
+}
+
+// setItemStatus stores a status and logs a transition. The log is the only
+// history of when a bank session ended.
+func (s *Service) setItemStatus(
+	ctx context.Context,
+	itemID int64,
+	status domain.PlaidItemStatus,
+	reason string,
+) error {
+	if s.logf != nil {
+		if item, err := s.Store.GetPlaidItem(ctx, itemID); err == nil &&
+			item.Status != status {
+			s.logf(
+				"plaid item status: item=%d from=%s to=%s reason=%q",
+				itemID,
+				item.Status,
+				status,
+				reason,
+			)
+		}
+	}
+	return s.Store.UpdatePlaidItemStatus(ctx, itemID, status, reason)
+}
+
+// applyItemError records the Item error that /item/get reports. A lost webhook
+// leaves the local status stale, so the read path is the fallback.
+func (s *Service) applyItemError(
+	ctx context.Context,
+	item domain.PlaidItem,
+	pe *PlaidError,
+) {
+	if pe == nil {
+		if item.Status == domain.PlaidItemLoginRequired ||
+			item.Status == domain.PlaidItemError {
+			if err := s.setItemStatus(ctx, item.ID, domain.PlaidItemActive, ""); err != nil {
+				return
+			}
+			_, _ = s.QueueSync(ctx, item.ID, false)
+		}
+		return
+	}
+	switch strings.ToUpper(pe.ErrorCode) {
+	case "ITEM_LOGIN_REQUIRED":
+		_ = s.setItemStatus(
+			ctx,
+			item.ID,
+			domain.PlaidItemLoginRequired,
+			"bank login needs repair",
+		)
+	case "ITEM_NOT_FOUND",
+		"USER_PERMISSION_REVOKED",
+		"ACCESS_NOT_GRANTED",
+		"INVALID_ACCESS_TOKEN":
+		if err := s.Store.RevokePlaidItem(ctx, item.ID); err == nil {
+			_ = s.Store.DeletePlaidAccounts(ctx, item.ID)
+		}
+	}
 }
 
 // MapAccounts creates app accounts for the selected Plaid accounts and queues a sync.
@@ -386,7 +451,7 @@ func (s *Service) UpdateLink(ctx context.Context, itemID int64) (LinkTokenRespon
 	if err != nil {
 		return LinkTokenResponse{}, errUpdateFailed("the item cannot be updated")
 	}
-	resp, err := s.Client.CreateUpdateLinkToken(ctx, token)
+	resp, err := s.Client.CreateUpdateLinkToken(ctx, token, clientUserID(item.UserID))
 	if err != nil {
 		return LinkTokenResponse{}, errUpdateFailed(
 			displayPlaidError(err, "could not create an update link token"),
@@ -405,9 +470,14 @@ func (s *Service) UpdateComplete(ctx context.Context, itemID int64) (domain.Plai
 		return domain.PlaidSyncJob{}, err
 	}
 	if item.Status != domain.PlaidItemLoginRequired && item.Status != domain.PlaidItemError {
+		if item.Status == domain.PlaidItemActive {
+			// A LOGIN_REPAIRED webhook can arrive before the client completes.
+			// A repeat completion is a success, not a conflict.
+			return s.QueueSync(ctx, itemID, true)
+		}
 		return domain.PlaidSyncJob{}, errUpdateFailed("")
 	}
-	if err := s.Store.UpdatePlaidItemStatus(ctx, itemID, domain.PlaidItemActive, ""); err != nil {
+	if err := s.setItemStatus(ctx, itemID, domain.PlaidItemActive, ""); err != nil {
 		return domain.PlaidSyncJob{}, err
 	}
 	return s.QueueSync(ctx, itemID, true)

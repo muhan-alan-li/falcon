@@ -581,3 +581,63 @@ func TestApplyPlaidPageStopsWhenItemInactive(t *testing.T) {
 		t.Fatalf("want ErrPlaidInactive, got %v", err)
 	}
 }
+
+func TestUpdatePlaidItemStatusRecordsChange(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	item := mustPlaidItem(t, st, testUserID(t, st), "item-status-time", nil)
+
+	if _, err := st.DB.ExecContext(ctx,
+		`UPDATE plaid_items SET status_changed_at = '2026-01-01T00:00:00Z' WHERE id = ?`,
+		item.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdatePlaidItemStatus(ctx, item.ID, domain.PlaidItemLoginRequired, "repair"); err != nil {
+		t.Fatal(err)
+	}
+	var changed string
+	if err := st.DB.QueryRowContext(ctx,
+		`SELECT status_changed_at FROM plaid_items WHERE id = ?`, item.ID).
+		Scan(&changed); err != nil {
+		t.Fatal(err)
+	}
+	if changed == "2026-01-01T00:00:00Z" {
+		t.Fatal("status_changed_at did not change")
+	}
+
+	if err := st.UpdatePlaidItemStatus(ctx, item.ID, domain.PlaidItemLoginRequired, "again"); err != nil {
+		t.Fatal(err)
+	}
+	var same string
+	if err := st.DB.QueryRowContext(ctx,
+		`SELECT status_changed_at FROM plaid_items WHERE id = ?`, item.ID).
+		Scan(&same); err != nil {
+		t.Fatal(err)
+	}
+	if same != changed {
+		t.Fatalf(
+			"status_changed_at changed without a status change: %q -> %q",
+			changed,
+			same,
+		)
+	}
+}
+
+func TestClearPlaidItemError(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	item := mustPlaidItem(t, st, testUserID(t, st), "item-clear-error", nil)
+	if err := st.UpdatePlaidItemStatus(ctx, item.ID, domain.PlaidItemActive, "temporary"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ClearPlaidItemError(ctx, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetPlaidItem(ctx, item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.LastError != "" {
+		t.Fatalf("last_error = %q", got.LastError)
+	}
+}

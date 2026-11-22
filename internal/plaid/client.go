@@ -35,9 +35,21 @@ type Client interface {
 		includeOriginalDescription bool,
 	) (SyncResponse, error)
 	RemoveItem(ctx context.Context, accessToken string) error
-	CreateUpdateLinkToken(ctx context.Context, accessToken string) (LinkTokenResponse, error)
+	CreateUpdateLinkToken(
+		ctx context.Context,
+		accessToken, clientUserID string,
+	) (LinkTokenResponse, error)
 	GetWebhookVerificationKey(ctx context.Context, keyID string) (ecdsa.PublicKey, error)
 }
+
+// Plaid rejects /link/token/create without these values in every mode.
+const (
+	linkClientName = "Budget"
+	linkLanguage   = "en"
+)
+
+// linkCountryCodes holds the countries that Plaid may use for an Item.
+var linkCountryCodes = []string{"CA"}
 
 // HTTPClient calls the Plaid API over HTTPS.
 type HTTPClient struct {
@@ -91,10 +103,10 @@ func (c *HTTPClient) CreateLinkToken(
 	req LinkTokenRequest,
 ) (LinkTokenResponse, error) {
 	body := LinkTokenRequest{
-		ClientName:   "Budget",
+		ClientName:   linkClientName,
 		Products:     []string{"transactions"},
-		CountryCodes: []string{"CA"},
-		Language:     "en",
+		CountryCodes: linkCountryCodes,
+		Language:     linkLanguage,
 		User:         &LinkTokenUser{ClientUserID: req.ClientUserID},
 		Webhook:      c.webhookURL,
 		RedirectURI:  c.redirectURI,
@@ -115,10 +127,14 @@ func (c *HTTPClient) CreateLinkToken(
 
 func (c *HTTPClient) CreateUpdateLinkToken(
 	ctx context.Context,
-	accessToken string,
+	accessToken, clientUserID string,
 ) (LinkTokenResponse, error) {
 	body := map[string]any{
-		"access_token": accessToken,
+		"access_token":  accessToken,
+		"client_name":   linkClientName,
+		"country_codes": linkCountryCodes,
+		"language":      linkLanguage,
+		"user":          LinkTokenUser{ClientUserID: clientUserID},
 	}
 	if c.redirectURI != "" {
 		body["redirect_uri"] = c.redirectURI

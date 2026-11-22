@@ -23,7 +23,7 @@ INSERT INTO user_emails (email, user_id, created_at) VALUES ('alex@example.com',
 
 type fakeClient struct {
 	linkToken      func(context.Context, LinkTokenRequest) (LinkTokenResponse, error)
-	updateLink     func(context.Context, string) (LinkTokenResponse, error)
+	updateLink     func(context.Context, string, string) (LinkTokenResponse, error)
 	exchange       func(context.Context, string) (ExchangeResponse, error)
 	getItem        func(context.Context, string) (ItemResponse, error)
 	getInstitution func(context.Context, string) (Institution, error)
@@ -98,10 +98,10 @@ func (f *fakeClient) RemoveItem(ctx context.Context, accessToken string) error {
 
 func (f *fakeClient) CreateUpdateLinkToken(
 	ctx context.Context,
-	accessToken string,
+	accessToken, userID string,
 ) (LinkTokenResponse, error) {
 	if f.updateLink != nil {
-		return f.updateLink(ctx, accessToken)
+		return f.updateLink(ctx, accessToken, userID)
 	}
 	return LinkTokenResponse{
 		LinkToken:  "update-link",
@@ -187,6 +187,48 @@ func TestServiceCreateLinkToken(t *testing.T) {
 	}
 	if got.ClientUserID != "budget-user-42" {
 		t.Fatalf("client_user_id = %q", got.ClientUserID)
+	}
+}
+
+func TestServiceUpdateLinkPassesClientUserID(t *testing.T) {
+	st := newTestStore(t)
+	enc, err := EncryptAccessToken(testConfig().PlaidTokenKey, "access-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, err := st.CreatePlaidItem(context.Background(), domain.PlaidItem{
+		UserID: 1, PlaidItemID: "item-update", Status: domain.PlaidItemLoginRequired,
+		AccessTokenEnc: enc,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotToken, gotUser string
+	fc := &fakeClient{
+		updateLink: func(
+			ctx context.Context,
+			accessToken, userID string,
+		) (LinkTokenResponse, error) {
+			gotToken, gotUser = accessToken, userID
+			return LinkTokenResponse{
+				LinkToken:  "update-tok",
+				Expiration: time.Now().Add(time.Hour),
+			}, nil
+		},
+	}
+	svc := newTestService(t, st, fc)
+	resp, err := svc.UpdateLink(context.Background(), item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.LinkToken != "update-tok" {
+		t.Fatalf("token = %q", resp.LinkToken)
+	}
+	if gotToken != "access-token" {
+		t.Fatalf("access token = %q", gotToken)
+	}
+	if gotUser != "budget-user-1" {
+		t.Fatalf("client_user_id = %q", gotUser)
 	}
 }
 
@@ -424,6 +466,42 @@ func TestServiceWebhookDuplicate(t *testing.T) {
 	}
 }
 
+func TestServiceWebhookConsentExpirationIsUTC(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	fc := &fakeClient{
+		exchange: func(ctx context.Context, publicToken string) (ExchangeResponse, error) {
+			return ExchangeResponse{AccessToken: "access", ItemID: "item-consent"}, nil
+		},
+		getAccounts: func(ctx context.Context, accessToken string) ([]BankAccount, error) {
+			return nil, nil
+		},
+	}
+	svc := newTestService(t, st, fc)
+	if _, _, err := svc.Exchange(ctx, 1, "public"); err != nil {
+		t.Fatal(err)
+	}
+	payload := Webhook{
+		WebhookType:           "ITEM",
+		WebhookCode:           "PENDING_DISCONNECT",
+		ItemID:                "item-consent",
+		ConsentExpirationTime: "2026-11-20T15:30:00-08:00",
+	}
+	if err := svc.HandleWebhook(ctx, payload); err != nil {
+		t.Fatal(err)
+	}
+	item, err := st.GetPlaidItemByPlaidID(ctx, "item-consent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.ConsentExpirationTime == nil {
+		t.Fatal("consent expiration is missing")
+	}
+	if got := *item.ConsentExpirationTime; got != "2026-11-20T23:30:00Z" {
+		t.Fatalf("consent expiration = %q, want UTC", got)
+	}
+}
+
 func TestServiceFirstSyncEmpty(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
@@ -629,5 +707,69 @@ func TestServiceRetryOnMutationError(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Fatalf("calls = %d", calls)
+	}
+}
+
+func TestServiceUpdateCompleteIsIdempotent(t *testing.T) {
+	st := newTestStore(t)
+	enc, err := EncryptAccessToken(testConfig().PlaidTokenKey, "access-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, err := st.CreatePlaidItem(context.Background(), domain.PlaidItem{
+		UserID:         1,
+		PlaidItemID:    "item-complete",
+		Status:         domain.PlaidItemActive,
+		AccessTokenEnc: enc,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := newTestService(t, st, nil)
+	job, err := svc.UpdateComplete(context.Background(), item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.ItemID != item.ID {
+		t.Fatalf("job item = %d", job.ItemID)
+	}
+}
+
+func TestServiceListItemsClearsStaleLoginRequired(t *testing.T) {
+	st := newTestStore(t)
+	enc, err := EncryptAccessToken(testConfig().PlaidTokenKey, "access-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, err := st.CreatePlaidItem(context.Background(), domain.PlaidItem{
+		UserID:         1,
+		PlaidItemID:    "item-recover",
+		Status:         domain.PlaidItemLoginRequired,
+		AccessTokenEnc: enc,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fc := &fakeClient{
+		getItem: func(context.Context, string) (ItemResponse, error) {
+			return ItemResponse{Item: Item{ItemID: "item-recover"}}, nil
+		},
+	}
+	svc := newTestService(t, st, fc)
+	views, err := svc.ListItems(context.Background(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(views) != 1 || views[0].Status != domain.PlaidItemActive {
+		t.Fatalf("views = %+v", views)
+	}
+	var queued int
+	if err := st.DB.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM plaid_sync_jobs WHERE item_id = ? AND state = 'queued'`,
+		item.ID).Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	if queued == 0 {
+		t.Fatal("no sync job queued")
 	}
 }

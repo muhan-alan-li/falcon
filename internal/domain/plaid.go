@@ -58,6 +58,7 @@ type PlaidItem struct {
 	ConsentExpirationTime    *string         `json:"consent_expiration_time,omitempty"`
 	LastSyncedAt             *time.Time      `json:"last_synced_at,omitempty"`
 	LastCheckedAt            *string         `json:"last_checked_at,omitempty"`
+	LastItemCheckAt          *string         `json:"-"`
 	LastAccountsCheckAt      *string         `json:"-"`
 	LastFailedUpdate         *string         `json:"last_failed_update,omitempty"`
 	LastError                string          `json:"last_error"`

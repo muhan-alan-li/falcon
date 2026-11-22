@@ -89,7 +89,7 @@ func (f *fakeClient) RemoveItem(ctx context.Context, accessToken string) error {
 
 func (f *fakeClient) CreateUpdateLinkToken(
 	ctx context.Context,
-	accessToken string,
+	accessToken, userID string,
 ) (plaid.LinkTokenResponse, error) {
 	return plaid.LinkTokenResponse{LinkToken: "u", Expiration: time.Now().Add(time.Hour)}, nil
 }

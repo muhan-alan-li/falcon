@@ -175,6 +175,9 @@ func (s *Service) SyncItem(
 		cursor = page.NextCursor
 	}
 
+	if err := s.Store.ClearPlaidItemError(ctx, itemID); err != nil && s.logf != nil {
+		s.logf("plaid clear item error failed: item=%d err=%v", itemID, err)
+	}
 	s.refreshAfterSync(ctx, itemID)
 	s.logSync(item, added, modified, removed, skipped, time.Since(start), "ok")
 	return added, modified, removed, skipped, nil
@@ -190,11 +193,12 @@ func (s *Service) refreshAfterSync(ctx context.Context, itemID int64) {
 		return
 	}
 
-	if shouldRefreshItem(item.LastCheckedAt) {
+	if shouldRefreshItem(item.LastItemCheckAt) {
 		resp, err := s.Client.GetItem(ctx, token)
 		if err != nil {
 			s.logf("plaid item check failed: item=%d err=%v", itemID, err)
 		} else {
+			s.applyItemError(ctx, item, resp.Item.Error)
 			var lastChecked, lastFailed *string
 			if resp.Status != nil && resp.Status.Transactions != nil {
 				lastChecked = formatPlaidTime(resp.Status.Transactions.LastSuccessfulUpdate)
@@ -340,9 +344,18 @@ func (s *Service) handleSyncError(
 	var pe *PlaidError
 	if errors.As(err, &pe) {
 		code := strings.ToUpper(pe.ErrorCode)
+		if s.logf != nil {
+			s.logf(
+				"plaid sync error: item=%d code=%s message=%q request_id=%s",
+				itemID,
+				code,
+				pe.ErrorMessage,
+				pe.RequestID,
+			)
+		}
 		switch code {
 		case "ITEM_LOGIN_REQUIRED":
-			_ = s.Store.UpdatePlaidItemStatus(
+			_ = s.setItemStatus(
 				ctx,
 				itemID,
 				domain.PlaidItemLoginRequired,
@@ -359,7 +372,7 @@ func (s *Service) handleSyncError(
 		case "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION":
 			return retryable(fmt.Errorf("%s", code))
 		case "PRODUCT_NOT_READY", "INSTITUTION_DOWN", "RATE_LIMIT_EXCEEDED":
-			_ = s.Store.UpdatePlaidItemStatus(
+			_ = s.setItemStatus(
 				ctx,
 				itemID,
 				domain.PlaidItemActive,
@@ -368,7 +381,7 @@ func (s *Service) handleSyncError(
 			return retryable(fmt.Errorf("%s", code))
 		}
 		// Other Plaid errors may pass. Keep the item active and retry.
-		_ = s.Store.UpdatePlaidItemStatus(
+		_ = s.setItemStatus(
 			ctx,
 			itemID,
 			domain.PlaidItemActive,
@@ -377,12 +390,10 @@ func (s *Service) handleSyncError(
 		return retryable(err)
 	}
 	// Non-Plaid errors (network, parse, etc.).
-	_ = s.Store.UpdatePlaidItemStatus(
-		ctx,
-		itemID,
-		domain.PlaidItemActive,
-		"temporary sync error",
-	)
+	if s.logf != nil {
+		s.logf("plaid sync error: item=%d err=%v", itemID, err)
+	}
+	_ = s.setItemStatus(ctx, itemID, domain.PlaidItemActive, "temporary sync error")
 	_ = cursor
 	return retryable(err)
 }

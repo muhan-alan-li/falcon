@@ -6,6 +6,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/muhan-alan-li/falcon/internal/config"
 	"github.com/muhan-alan-li/falcon/internal/db"
 	"github.com/muhan-alan-li/falcon/internal/domain"
 	"github.com/muhan-alan-li/falcon/internal/plaid"
@@ -22,11 +23,12 @@ var backoffs = []time.Duration{
 // Worker runs Plaid sync jobs. The job queue and the Plaid calls are separate
 // dependencies: the store owns the queue, the service owns the sync.
 type Worker struct {
-	Service  *plaid.Service
-	Store    *db.Store
-	interval time.Duration
-	wake     chan struct{}
-	logf     func(string, ...any)
+	Service    *plaid.Service
+	Store      *db.Store
+	interval   time.Duration
+	staleEvery time.Duration
+	wake       chan struct{}
+	logf       func(string, ...any)
 }
 
 // NewWorker creates a sync worker.
@@ -34,12 +36,17 @@ func NewWorker(service *plaid.Service, store *db.Store, interval time.Duration) 
 	if interval <= 0 {
 		interval = 10 * time.Second
 	}
+	staleEvery := config.DefaultPlaidSyncInterval
+	if service != nil && service.Config.PlaidSyncInterval > 0 {
+		staleEvery = service.Config.PlaidSyncInterval
+	}
 	return &Worker{
-		Service:  service,
-		Store:    store,
-		interval: interval,
-		wake:     make(chan struct{}, 1),
-		logf:     log.Printf,
+		Service:    service,
+		Store:      store,
+		interval:   interval,
+		staleEvery: staleEvery,
+		wake:       make(chan struct{}, 1),
+		logf:       log.Printf,
 	}
 }
 
@@ -62,12 +69,15 @@ func (w *Worker) Run(ctx context.Context) {
 	if err := w.Store.MarkRunningPlaidJobsFailed(ctx); err != nil && w.logf != nil {
 		w.logf("plaid startup: mark running jobs failed: %v", err)
 	}
-	if _, err := w.Store.QueueStalePlaidItems(ctx); err != nil && w.logf != nil {
-		w.logf("plaid startup: queue stale items: %v", err)
+	if w.staleEvery <= 0 {
+		w.staleEvery = config.DefaultPlaidSyncInterval
 	}
+	w.queueStale(ctx)
 
 	ticker := time.NewTicker(w.interval)
 	defer ticker.Stop()
+	staleTicker := time.NewTicker(w.staleEvery)
+	defer staleTicker.Stop()
 
 	for {
 		w.drain(ctx)
@@ -75,8 +85,25 @@ func (w *Worker) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		case <-staleTicker.C:
+			w.queueStale(ctx)
 		case <-w.wake:
 		}
+	}
+}
+
+// queueStale queues active Items that have not synced for one interval. It is
+// the fallback for a webhook that never arrives.
+func (w *Worker) queueStale(ctx context.Context) {
+	n, err := w.Store.QueueStalePlaidItems(ctx, w.staleEvery)
+	if err != nil {
+		if w.logf != nil {
+			w.logf("plaid worker: queue stale items: %v", err)
+		}
+		return
+	}
+	if n > 0 && w.logf != nil {
+		w.logf("plaid worker: queued %d stale items", n)
 	}
 }
 
