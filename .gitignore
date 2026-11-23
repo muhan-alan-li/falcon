@@ -42,3 +42,6 @@ make.local
 
 # Built client. Run "make web-build".
 web/dist/
+
+# Static demo build. Run "npm run build:demo".
+web/dist-demo/

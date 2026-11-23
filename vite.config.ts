@@ -4,12 +4,13 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 const webRoot = fileURLToPath(new URL("./web", import.meta.url));
+const demo = process.env.VITE_DEMO === "1";
 
 export default defineConfig({
   root: webRoot,
   plugins: [react(), tailwindcss()],
   build: {
-    outDir: "dist",
+    outDir: demo ? "dist-demo" : "dist",
     emptyOutDir: true,
   },
   server: {
