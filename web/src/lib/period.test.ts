@@ -19,12 +19,43 @@ describe("formatMonthLabel", () => {
 });
 
 describe("formatTimestamp", () => {
-  it("shows the UTC date and time", () => {
-    expect(formatTimestamp("2026-11-12T20:00:00Z")).toBe("2026-11-12 20:00");
+  // Fixed-offset zones keep this test stable when a zone database changes a rule.
+  it("shows a timestamp in the given time zone", () => {
+    expect(formatTimestamp("2026-11-12T20:00:00Z", "UTC")).toBe(
+      "2026-11-12 20:00",
+    );
+    expect(formatTimestamp("2026-11-12T20:00:00Z", "Asia/Tokyo")).toBe(
+      "2026-11-13 05:00",
+    );
+    expect(formatTimestamp("2026-11-12T20:00:00Z", "Asia/Kolkata")).toBe(
+      "2026-11-13 01:30",
+    );
+  });
+
+  it("converts an offset to the given time zone", () => {
+    expect(formatTimestamp("2026-11-12T20:00:00-08:00", "UTC")).toBe(
+      "2026-11-13 04:00",
+    );
+  });
+
+  it("reads a timestamp without a designator as UTC", () => {
+    expect(formatTimestamp("2026-11-12 20:00:00", "UTC")).toBe(
+      "2026-11-12 20:00",
+    );
+  });
+
+  it("keeps a calendar date", () => {
+    expect(formatTimestamp("2026-11-12", "Asia/Tokyo")).toBe("2026-11-12");
   });
 
   it("keeps an unexpected value", () => {
     expect(formatTimestamp("yesterday")).toBe("yesterday");
+  });
+
+  it("uses the browser zone by default", () => {
+    expect(formatTimestamp("2026-11-12T20:00:00Z")).toMatch(
+      /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/,
+    );
   });
 });
 
