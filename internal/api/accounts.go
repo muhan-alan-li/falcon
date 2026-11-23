@@ -50,3 +50,25 @@ func (a *api) createAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusCreated, acct)
 }
+
+func (a *api) renameAccount(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if _, ok := a.checkAccountOwner(w, r, id); !ok {
+		return
+	}
+	var req accountRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	acct, err := a.st.RenameAccount(r.Context(), id, req.Name)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, acct)
+}

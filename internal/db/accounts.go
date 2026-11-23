@@ -53,6 +53,35 @@ func (s *Store) GetAccount(ctx context.Context, id int64) (domain.Account, error
 	))
 }
 
+// RenameAccount changes the name of one account.
+func (s *Store) RenameAccount(
+	ctx context.Context,
+	id int64,
+	name string,
+) (domain.Account, error) {
+	name, err := domain.ValidateAccountName(name)
+	if err != nil {
+		return domain.Account{}, err
+	}
+	res, err := s.DB.ExecContext(
+		ctx,
+		`UPDATE accounts SET name = ? WHERE id = ?`,
+		name,
+		id,
+	)
+	if err != nil {
+		return domain.Account{}, mapErr(err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return domain.Account{}, err
+	}
+	if n == 0 {
+		return domain.Account{}, domain.ErrNotFound
+	}
+	return s.GetAccount(ctx, id)
+}
+
 // GetAccountByName returns one account by name for one user.
 // A zero userID searches every user and fails on a duplicate name.
 func (s *Store) GetAccountByName(

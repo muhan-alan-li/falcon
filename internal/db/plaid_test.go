@@ -641,3 +641,52 @@ func TestClearPlaidItemError(t *testing.T) {
 		t.Fatalf("last_error = %q", got.LastError)
 	}
 }
+
+func TestPlaidAccountViewShowsSavedName(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	userID := testUserID(t, st)
+	item := mustPlaidItem(t, st, userID, "item-name", []domain.PlaidAccount{
+		{
+			PlaidAccountID: "acc-1",
+			Name:           "Bank Chequing",
+			Type:           "depository",
+			Subtype:        "checking",
+			Currency:       "CAD",
+			Supported:      true,
+		},
+	})
+	if _, err := st.CreatePlaidMappings(ctx, item.ID, []domain.PlaidMapping{{
+		PlaidAccountID: "acc-1",
+		Name:           "My Chequing",
+		ImportFrom:     "2026-01-01",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	views, err := st.ListPlaidItems(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(views) != 1 || len(views[0].Accounts) != 1 {
+		t.Fatalf("unexpected views: %+v", views)
+	}
+	view := views[0].Accounts[0]
+	if view.Name != "My Chequing" {
+		t.Fatalf("mapped name = %q; want My Chequing", view.Name)
+	}
+	if view.AccountID == nil {
+		t.Fatal("mapped account has no account id")
+	}
+	if _, err := st.RenameAccount(ctx, *view.AccountID, "Everyday Money"); err != nil {
+		t.Fatal(err)
+	}
+
+	views, err = st.ListPlaidItems(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := views[0].Accounts[0].Name; got != "Everyday Money" {
+		t.Fatalf("renamed view = %q; want Everyday Money", got)
+	}
+}

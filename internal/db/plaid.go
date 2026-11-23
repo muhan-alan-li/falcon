@@ -328,14 +328,19 @@ func (s *Store) ListPlaidItems(ctx context.Context, userID int64) ([]domain.Plai
 	return out, nil
 }
 
+// plaidAccountViews shows the saved name for mapped accounts. The bank name in
+// plaid_accounts stays as the original candidate name.
 func (s *Store) plaidAccountViews(
 	ctx context.Context,
 	itemID int64,
 ) ([]domain.PlaidAccountView, error) {
 	rows, err := s.DB.QueryContext(ctx, `
-		SELECT plaid_account_id, account_id, name, official_name, mask,
-			type, subtype, currency, supported, unsupported_reason, import_from, mapped_at
-		FROM plaid_accounts WHERE item_id = ? ORDER BY plaid_account_id`, itemID)
+		SELECT pa.plaid_account_id, pa.account_id, COALESCE(a.name, pa.name),
+			pa.official_name, pa.mask, pa.type, pa.subtype, pa.currency,
+			pa.supported, pa.unsupported_reason, pa.import_from, pa.mapped_at
+		FROM plaid_accounts pa
+		LEFT JOIN accounts a ON a.id = pa.account_id
+		WHERE pa.item_id = ? ORDER BY pa.plaid_account_id`, itemID)
 	if err != nil {
 		return nil, mapErr(err)
 	}

@@ -95,6 +95,7 @@ func New(st *db.Store, opts Options) http.Handler {
 
 		r.Get("/api/v1/accounts", a.listAccounts)
 		r.Post("/api/v1/accounts", a.createAccount)
+		r.Patch("/api/v1/accounts/{id}", a.renameAccount)
 
 		r.Get("/api/v1/formats", a.listFormats)
 

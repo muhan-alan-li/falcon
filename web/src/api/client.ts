@@ -170,6 +170,13 @@ export const api = {
     });
   },
 
+  renameAccount(id: number, name: string): Promise<Account> {
+    return request<Account>(`/accounts/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    });
+  },
+
   renameLabel(id: number, name: string): Promise<Label> {
     return request<Label>(`/labels/${id}`, {
       method: "PATCH",

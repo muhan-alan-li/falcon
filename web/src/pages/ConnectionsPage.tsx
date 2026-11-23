@@ -2,33 +2,14 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { usePlaidLink } from "react-plaid-link";
 import { api, apiErrorMessage } from "../api/client";
-import type { PlaidItemView } from "../api/types";
+import type { PlaidAccountView, PlaidItemView } from "../api/types";
+import { AccountEditPane } from "../components/AccountEditPane";
 import { Notice } from "../components/Notice";
 import { PageHead } from "../components/PageHead";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useSession } from "../hooks/useSession";
 import { useUserId } from "../hooks/useUserId";
-import { daysAgo, formatTimestamp } from "../lib/period";
-
-interface MappingDraft {
-  itemId: number;
-  plaidAccountId: string;
-  name: string;
-  importFrom: string;
-}
-
-function statusLabel(status: PlaidItemView["status"]): string {
-  switch (status) {
-    case "active":
-      return "active";
-    case "login_required":
-      return "needs reconnect";
-    case "error":
-      return "error";
-    case "revoked":
-      return "revoked";
-  }
-}
+import { formatTimestamp } from "../lib/period";
 
 function ReconnectOpener({
   token,
@@ -77,7 +58,10 @@ export function ConnectionsPage() {
     itemId: number;
     token: string;
   } | null>(null);
-  const [mapping, setMapping] = useState<MappingDraft | null>(null);
+  const [editingAccount, setEditingAccount] = useState<{
+    itemId: number;
+    account: PlaidAccountView;
+  } | null>(null);
   const [pollNonce, setPollNonce] = useState(0);
 
   async function load(signal?: AbortSignal, quiet = false): Promise<void> {
@@ -185,29 +169,6 @@ export function ConnectionsPage() {
     }
   }
 
-  async function saveMapping() {
-    if (!mapping) {
-      return;
-    }
-    setActionError(null);
-    setBusyItemId(mapping.itemId);
-    try {
-      await api.mapPlaidAccounts(mapping.itemId, [
-        {
-          plaid_account_id: mapping.plaidAccountId,
-          name: mapping.name,
-          import_from: mapping.importFrom,
-        },
-      ]);
-      setMapping(null);
-      await load(undefined, true);
-    } catch (cause) {
-      setActionError(apiErrorMessage(cause));
-    } finally {
-      setBusyItemId(null);
-    }
-  }
-
   async function unlink(itemId: number) {
     if (
       !window.confirm("Unlink this bank connection? Local transactions stay.")
@@ -302,17 +263,13 @@ export function ConnectionsPage() {
         {items.map((item) => (
           <section key={item.id} className="panel setup-panel">
             <div className="panel-head">
-              <h2 className="section-title">
+              <h2
+                className="section-title"
+                title={item.institution_name || "Bank connection"}
+              >
                 {item.institution_name || "Bank connection"}
               </h2>
-              <span className="muted">Status: {statusLabel(item.status)}</span>
             </div>
-            <p className="muted">
-              Last checked by bank:{" "}
-              {item.last_checked_at
-                ? formatTimestamp(item.last_checked_at)
-                : "not yet"}
-            </p>
             <p className="muted">
               Last imported:{" "}
               {item.last_synced_at
@@ -321,115 +278,75 @@ export function ConnectionsPage() {
             </p>
             {item.last_error ? <Notice>{item.last_error}</Notice> : null}
 
-            <div className="table-card">
-              <div className="table-wrap">
-                <table className="data-table data-table-compact">
-                  <thead>
-                    <tr>
-                      <th>Account</th>
-                      <th>Mask</th>
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {item.accounts.map((account) => (
+            <div className="connection-accounts">
+              <table className="data-table data-table-compact connection-table">
+                <thead>
+                  <tr>
+                    <th>Account</th>
+                    <th>Mask</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {item.accounts.map((account) => {
+                    const editable =
+                      !readOnly && (account.mapped || account.supported);
+                    const status = !account.supported
+                      ? "unsupported"
+                      : account.mapped
+                        ? "healthy"
+                        : "pending";
+                    const statusText =
+                      status === "unsupported"
+                        ? "Unsupported"
+                        : status === "healthy"
+                          ? "Healthy"
+                          : "Not mapped";
+                    return (
                       <tr key={account.plaid_account_id}>
-                        <td>{account.name}</td>
-                        <td>{account.mask || "—"}</td>
                         <td>
-                          {account.supported ? (
-                            account.mapped ? (
-                              "Mapped"
-                            ) : readOnly ? (
-                              "Not mapped"
-                            ) : (
+                          <span className="account-cell">
+                            <span
+                              className={`status-dot status-dot-${status}`}
+                              role="img"
+                              aria-label={statusText}
+                              title={
+                                status === "unsupported"
+                                  ? account.unsupported_reason || statusText
+                                  : statusText
+                              }
+                            />
+                            {editable ? (
                               <button
                                 type="button"
-                                className="link-small"
+                                className="account-name-button"
+                                title={
+                                  account.mapped
+                                    ? "Edit account name"
+                                    : "Map account"
+                                }
                                 onClick={() =>
-                                  setMapping({
+                                  setEditingAccount({
                                     itemId: item.id,
-                                    plaidAccountId: account.plaid_account_id,
-                                    name: account.name,
-                                    importFrom: daysAgo(90),
+                                    account,
                                   })
                                 }
                               >
-                                Map account
+                                {account.name}
                               </button>
-                            )
-                          ) : (
-                            <span className="text-danger">
-                              {account.unsupported_reason ||
-                                "This account is not supported. Use CSV import for this account."}
-                            </span>
-                          )}
+                            ) : (
+                              <span className="account-name-static">
+                                {account.name}
+                              </span>
+                            )}
+                          </span>
                         </td>
+                        <td>{account.mask || "—"}</td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-
-            {!readOnly && mapping?.itemId === item.id ? (
-              <form
-                className="form-card"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void saveMapping();
-                }}
-              >
-                <div className="form-grid">
-                  <label className="field">
-                    <span className="field-label">Account name</span>
-                    <input
-                      type="text"
-                      className="input input-compact"
-                      value={mapping.name}
-                      maxLength={60}
-                      onChange={(event) =>
-                        setMapping({ ...mapping, name: event.target.value })
-                      }
-                      required
-                    />
-                  </label>
-                  <label className="field">
-                    <span className="field-label">Import from</span>
-                    <input
-                      type="date"
-                      className="input input-compact"
-                      value={mapping.importFrom}
-                      min={daysAgo(90)}
-                      max={daysAgo(0)}
-                      onChange={(event) =>
-                        setMapping({
-                          ...mapping,
-                          importFrom: event.target.value,
-                        })
-                      }
-                      required
-                    />
-                  </label>
-                </div>
-                <div className="form-actions">
-                  <button
-                    type="submit"
-                    className="btn btn-primary btn-sm"
-                    disabled={busyItemId === item.id}
-                  >
-                    {busyItemId === item.id ? "Saving…" : "Save account"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setMapping(null)}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </form>
-            ) : null}
 
             {readOnly ? null : (
               <div className="form-actions">
@@ -460,6 +377,17 @@ export function ConnectionsPage() {
           </section>
         ))}
       </div>
+
+      {editingAccount ? (
+        <AccountEditPane
+          itemId={editingAccount.itemId}
+          account={editingAccount.account}
+          onClose={() => setEditingAccount(null)}
+          onSaved={() => {
+            void load(undefined, true);
+          }}
+        />
+      ) : null}
     </>
   );
 }

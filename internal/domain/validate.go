@@ -30,18 +30,28 @@ func ValidateAccountFormat(format string) error {
 	}
 }
 
-// ValidateAccount normalizes and checks an account.
-func ValidateAccount(a *Account) error {
-	a.Name = strings.TrimSpace(a.Name)
-	if a.Name == "" {
-		return Invalid("name", "name is required")
+// ValidateAccountName normalizes and checks an account name.
+func ValidateAccountName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", Invalid("name", "name is required")
 	}
-	if len(a.Name) > MaxAccountName {
-		return Invalid(
+	if len(name) > MaxAccountName {
+		return "", Invalid(
 			"name",
 			fmt.Sprintf("name must be at most %d characters", MaxAccountName),
 		)
 	}
+	return name, nil
+}
+
+// ValidateAccount normalizes and checks an account.
+func ValidateAccount(a *Account) error {
+	name, err := ValidateAccountName(a.Name)
+	if err != nil {
+		return err
+	}
+	a.Name = name
 	if !a.Type.Valid() {
 		return Invalid("type", "type must be chequing, savings, or credit_card")
 	}
