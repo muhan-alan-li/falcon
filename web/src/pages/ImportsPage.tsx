@@ -42,10 +42,11 @@ function validateUpload(input: {
   periodEnd: string;
 }): string | null {
   if (!input.file) {
-    return "Select a CSV file.";
+    return "Select a CSV or PDF file.";
   }
-  if (!input.file.name.toLowerCase().endsWith(".csv")) {
-    return "The file must be a .csv file.";
+  const name = input.file.name.toLowerCase();
+  if (!name.endsWith(".csv") && !name.endsWith(".pdf")) {
+    return "The file must be a .csv or .pdf file.";
   }
   if (input.file.size > MAX_FILE_SIZE) {
     return "The file must be 64 MiB or smaller.";
@@ -136,9 +137,6 @@ export function ImportsPage() {
   return (
     <>
       <PageHead title="Imports" />
-      <Notice kind="ok" title="CSV fallback.">
-        Use CSV import for an account that Plaid does not support.
-      </Notice>
 
       {data.error ? <Notice>{data.error}</Notice> : null}
       {error ? <Notice>{error}</Notice> : null}
@@ -184,7 +182,7 @@ export function ImportsPage() {
               <input
                 type="file"
                 name="file"
-                accept=".csv"
+                accept=".csv,.pdf"
                 className="sr-only"
                 aria-label="Statement file"
                 disabled={uploading}
@@ -193,7 +191,7 @@ export function ImportsPage() {
                 }}
               />
               <span className="dropzone-hint">
-                Drop a CSV file here or click to choose a file.
+                Drop a CSV or PDF file here or click to choose a file.
               </span>
               {file ? (
                 <span className="dropzone-file">

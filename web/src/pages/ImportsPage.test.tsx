@@ -101,7 +101,7 @@ describe("ImportsPage", () => {
     mockApi(() => json({ import: importRecord, row_count: 40 }, 201));
     renderImports();
 
-    const hint = await screen.findByText(/Drop a CSV file here/);
+    const hint = await screen.findByText(/Drop a CSV or PDF file here/);
     const dropzone = hint.closest("label");
     expect(dropzone).not.toBeNull();
 
@@ -126,7 +126,9 @@ describe("ImportsPage", () => {
     await screen.findByLabelText("Account");
     fireEvent.click(screen.getByRole("button", { name: "Upload" }));
 
-    expect(await screen.findByText("Select a CSV file.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Select a CSV or PDF file."),
+    ).toBeInTheDocument();
     const posts = fetchMock.mock.calls.filter(
       ([, init]) => init?.method === "POST",
     );
@@ -185,7 +187,7 @@ describe("ImportsPage", () => {
     expect(screen.getByLabelText("End date")).toHaveValue("2026-10-31");
   });
 
-  it("shows the CSV fallback note and hides a Plaid account", async () => {
+  it("hides a Plaid account", async () => {
     const plaidAccount = {
       ...account,
       id: 2,
@@ -209,13 +211,76 @@ describe("ImportsPage", () => {
 
     renderImports();
 
-    expect(
-      await screen.findByText(
-        "Use CSV import for an account that Plaid does not support.",
-      ),
-    ).toBeInTheDocument();
     await screen.findByLabelText("Account");
     expect(screen.getByRole("option", { name: "Amex" })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "RBC Chequing" })).toBeNull();
+    expect(screen.queryByText(/CSV fallback/)).toBeNull();
+  });
+
+  it("uploads a PDF statement and navigates to the transactions page", async () => {
+    const fetchMock = mockApi(() =>
+      json({ import: importRecord, row_count: 40 }, 201),
+    );
+    renderImports();
+
+    await screen.findByLabelText("Account");
+    selectFile("Visa Statement.pdf");
+    fireEvent.change(screen.getByLabelText("Account"), {
+      target: { value: "1" },
+    });
+    fireEvent.change(screen.getByLabelText("Start date"), {
+      target: { value: "2026-10-01" },
+    });
+    fireEvent.change(screen.getByLabelText("End date"), {
+      target: { value: "2026-10-31" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+
+    expect(
+      await screen.findByText(
+        "/u/1/transactions?account_id=1&from=2026-10-01&to=2026-10-31",
+      ),
+    ).toBeInTheDocument();
+
+    const postCall = fetchMock.mock.calls.find(
+      ([, init]) => init?.method === "POST",
+    );
+    expect(postCall).toBeDefined();
+    if (!postCall) {
+      throw new Error("The upload request is missing.");
+    }
+    const body = postCall[1]?.body as FormData;
+    expect((body.get("file") as File).name).toBe("Visa Statement.pdf");
+  });
+
+  it("rejects a file that is not a CSV or PDF", async () => {
+    const fetchMock = mockApi(() =>
+      json({ import: importRecord, row_count: 40 }, 201),
+    );
+    renderImports();
+
+    await screen.findByLabelText("Account");
+    const file = new File(["x"], "statement.txt", { type: "text/plain" });
+    fireEvent.change(screen.getByLabelText("Statement file"), {
+      target: { files: [file] },
+    });
+    fireEvent.change(screen.getByLabelText("Account"), {
+      target: { value: "1" },
+    });
+    fireEvent.change(screen.getByLabelText("Start date"), {
+      target: { value: "2026-10-01" },
+    });
+    fireEvent.change(screen.getByLabelText("End date"), {
+      target: { value: "2026-10-31" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+
+    expect(
+      await screen.findByText("The file must be a .csv or .pdf file."),
+    ).toBeInTheDocument();
+    const posts = fetchMock.mock.calls.filter(
+      ([, init]) => init?.method === "POST",
+    );
+    expect(posts).toHaveLength(0);
   });
 });

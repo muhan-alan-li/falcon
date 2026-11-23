@@ -99,6 +99,64 @@ script matches rows by amount and date. It skips a row with a user-edited payee.
 It marks an updated payee as edited, so a later Plaid sync keeps the name. Run
 `make backup` before you pass `--apply`.
 
+## RBC PDF statements
+
+RBC has no public export API yet. Use `scripts/import_rbc_pdf.py` until RBC ships
+one. The script needs `pdftotext` from poppler-utils and `budget` on `PATH`. It
+uses the Python standard library only.
+
+The Go importer reads CSV files. The script reads a statement PDF and writes a
+CSV with the columns of the `amex_ca` profile. Set the target account format to
+`amex_ca` before you import. The Go importer still hashes the file, stores the
+raw CSV at mode `0600`, and writes the rows in one transaction. The format label
+in the database says `amex_ca` for an RBC account. This is a known trade-off.
+
+Create a new account with the format:
+
+```sh
+budget account add --name "Example Visa" --type credit_card \
+    --currency CAD --format amex_ca --user <user>
+```
+
+Run the script without `--apply` first. It prints the row count, the net amount,
+and the import command. Then run it with `--apply`:
+
+```sh
+python3 scripts/import_rbc_pdf.py --account "Example Visa" \
+    "samples/visa.pdf"
+python3 scripts/import_rbc_pdf.py --account "Example Visa" --apply \
+    "samples/visa.pdf"
+```
+
+The script detects the statement type. It supports the Visa card statement and
+the chequing statement. It reads the period from the header. It converts every
+money row. It skips the balance and summary lines.
+
+Pass `--from` and `--to` to import a posting-date range. Both flags use
+`YYYY-MM-DD`. The script filters on `posted_on` and clips the import period to
+the range. This example imports October 1 onward:
+
+```sh
+python3 scripts/import_rbc_pdf.py --account "Example Visa" \
+    --from 2026-10-01 --to 2026-11-21 --apply <statement.pdf>
+```
+
+For a Visa row, the transaction date, the posting date, and the reference number
+are kept. The reference becomes the external ID. An automatic payment row has
+no reference number, so its external ID is empty. For a chequing row, both dates
+are the statement date. Continuation lines inherit the date of their section. A
+merchant line under a contactless purchase becomes the payee.
+
+The payee drops the trailing city and region. The full description stays in the
+memo. Re-import the same PDF into the same account and the Go importer reports a
+duplicate hash.
+
+Run the parser tests with:
+
+```sh
+python3 -m unittest discover -s scripts -p 'test_import_rbc_pdf.py'
+```
+
 ## Local auth
 
 The systemd unit never carries `--dev-trust-local`. For local work, run the

@@ -68,7 +68,7 @@ The README lists the three checks. These are the rules behind them:
 - Every response carries `frame-ancestors 'none'`, `X-Frame-Options: DENY`,
   `nosniff`, and `Referrer-Policy: no-referrer`. A JSON response also carries
   `Cache-Control: no-store`.
-- A JSON body is limited to 1 MiB. A CSV upload to 64 MiB. A bulk delete to
+- A JSON body is limited to 1 MiB. A CSV or PDF upload to 64 MiB. A bulk delete to
   1000 ids.
 - The data directory is `0700`. The database, the backups, and the stored
   statements are `0600`.
@@ -136,7 +136,8 @@ Rules:
 - Filters, paging, month, and account state live in the URL.
 - The client reads and writes through the typed API client in `web/src/api/`.
 - The server owns validation, totals, and business rules.
-- The import page is hidden. The import API stays as a fallback.
+- The import page is hidden for users with Connections. It accepts CSV and PDF
+  uploads.
 
 ## Import
 
@@ -150,6 +151,10 @@ Rules:
   error names the file, line, and reason.
 - The app adds every row and does not dedupe. The user removes a duplicate by
   hand.
+- The import API calls `scripts/import_rbc_pdf.py` for PDF uploads. The script
+  reads the statement with `pdftotext`, writes CSV with the `amex_ca` columns,
+  and runs the Go `budget import` CLI. The Go importer still owns the database
+  write. This is a temporary bridge until a Go PDF reader exists.
 
 ### Amex Canada profile
 
@@ -185,7 +190,7 @@ Profile name: `amex_ca`. Source: the online banking activity export.
 - A non-CAD account or row needs review before it enters totals. The app skips
   an investment account with a clear message.
 - The app shows the last bank check, the last import, and the last sync error.
-- Investments are not supported. CSV import stays the fallback.
+- Investments are not supported. File import stays the fallback.
 - Plaid is disabled by default with `BUDGET_PLAID_ENABLED=0`.
 
 ## Out of scope
@@ -193,5 +198,5 @@ Profile name: `amex_ca`. Source: the online banking activity export.
 Envelope budgets with rollover, charts, transfers, a mobile app, more than two
 users, currency conversion, and public internet exposure. Per-member
 permissions and a split of shared expenses. A BMO profile needs its own sign
-rule. CSV import stays for accounts outside Plaid and for Wealthsimple Invest
+rule. File import stays for accounts outside Plaid and for Wealthsimple Invest
 and Trade.
