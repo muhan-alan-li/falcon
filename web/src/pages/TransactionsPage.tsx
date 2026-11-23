@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { ApiError, api } from "../api/client";
 import { FilterPanel } from "../components/FilterPanel";
 import { Notice } from "../components/Notice";
 import { PageHead } from "../components/PageHead";
 import { TransactionDetailPane } from "../components/TransactionDetailPane";
+import { TransactionFormPane } from "../components/TransactionFormPane";
 import { TransactionTable } from "../components/TransactionTable";
 import { useBestFitLimit } from "../hooks/useBestFitLimit";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
@@ -39,6 +40,7 @@ export function TransactionsPage() {
   const [openTransactionId, setOpenTransactionId] = useState<number | null>(
     null,
   );
+  const [showNewForm, setShowNewForm] = useState(false);
   const lastSyncRef = useRef<string | null>(null);
 
   const accounts = useQuery(
@@ -157,17 +159,20 @@ export function TransactionsPage() {
   function applyFilters(next: TransactionFilters) {
     setMutationError(null);
     setOpenTransactionId(null);
+    setShowNewForm(false);
     setParams(filtersToSearch(next, 0), { replace: true });
   }
 
   function clearFilters() {
     setMutationError(null);
     setOpenTransactionId(null);
+    setShowNewForm(false);
     setParams(new URLSearchParams(), { replace: true });
   }
 
   function changeOffset(next: number) {
     setOpenTransactionId(null);
+    setShowNewForm(false);
     setParams(filtersToSearch(filters, Math.max(0, next)), { replace: true });
   }
 
@@ -211,12 +216,16 @@ export function TransactionsPage() {
         title="Transactions"
         actions={
           readOnly ? undefined : (
-            <Link
-              to={`/u/${userId}/transactions/new`}
+            <button
+              type="button"
               className="btn btn-primary"
+              onClick={() => {
+                setOpenTransactionId(null);
+                setShowNewForm(true);
+              }}
             >
               New transaction
-            </Link>
+            </button>
           )
         }
       />
@@ -270,7 +279,10 @@ export function TransactionsPage() {
           onChanged={handleChanged}
           onDeleted={handleDeleted}
           onError={setMutationError}
-          onOpen={(transaction) => setOpenTransactionId(transaction.id)}
+          onOpen={(transaction) => {
+            setShowNewForm(false);
+            setOpenTransactionId(transaction.id);
+          }}
           readOnly={readOnly}
         />
       ) : pageQuery.loading ? (
@@ -285,6 +297,14 @@ export function TransactionsPage() {
           readOnly={readOnly}
           onClose={closePane}
           onChanged={handleChanged}
+        />
+      ) : showNewForm ? (
+        <TransactionFormPane
+          userId={userId}
+          accounts={accounts.data ?? []}
+          labels={labels.data ?? []}
+          onClose={() => setShowNewForm(false)}
+          onSaved={handleChanged}
         />
       ) : null}
     </>

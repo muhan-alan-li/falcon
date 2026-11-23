@@ -67,7 +67,7 @@ export function CategoryBreakdown({
                 <tr>
                   <th>Date</th>
                   <th>Payee</th>
-                  <th>Memo</th>
+                  <th className="col-memo">Memo</th>
                   <th className="num">Amount</th>
                 </tr>
               </thead>
@@ -76,7 +76,7 @@ export function CategoryBreakdown({
                   <tr key={tx.id}>
                     <td>{tx.posted_on}</td>
                     <td>{tx.payee || "—"}</td>
-                    <td>{tx.memo || "—"}</td>
+                    <td className="col-memo">{tx.memo || "—"}</td>
                     <td
                       className={
                         tx.amount_minor < 0 ? "num is-negative" : "num"

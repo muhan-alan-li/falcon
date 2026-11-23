@@ -756,16 +756,19 @@ td.empty .form-actions {
 
 .detail-pane {
   position: fixed;
-  inset-block: 0;
-  right: 0;
+  top: 50%;
+  left: 50%;
   z-index: 41;
   display: flex;
-  width: min(560px, 100%);
+  width: min(520px, calc(100% - 48px));
+  max-height: min(70vh, 640px);
   flex-direction: column;
   overflow-y: auto;
-  border-left: 1px solid var(--line-strong);
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
   background: var(--bg);
-  box-shadow: -12px 0 32px rgba(10, 18, 38, 0.18);
+  box-shadow: 0 12px 32px rgba(10, 18, 38, 0.18);
 }
 
 .pane-head {

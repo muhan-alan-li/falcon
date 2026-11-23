@@ -185,8 +185,8 @@ describe("ReviewPage", () => {
     expect(await screen.findByDisplayValue("Lunch")).toBeInTheDocument();
   });
 
-  it("marks the card reviewed when the user swipes up", async () => {
-    let patched: unknown = null;
+  it("skips a card without a PATCH and returns to it later", async () => {
+    let patchCount = 0;
     vi.stubGlobal(
       "fetch",
       vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -202,19 +202,16 @@ describe("ReviewPage", () => {
           init?.method === undefined
         ) {
           return json({
-            transactions: [first],
-            total_count: 1,
-            included_count: 1,
-            total_minor: -1250,
+            transactions: [first, second],
+            total_count: 2,
+            included_count: 2,
+            total_minor: -3450,
             limit: 500,
             offset: 0,
           });
         }
-        if (
-          url.endsWith("/api/v1/transactions/11") &&
-          init?.method === "PATCH"
-        ) {
-          patched = JSON.parse(String(init.body));
+        if (init?.method === "PATCH") {
+          patchCount += 1;
           return json({ ...first, reviewed: true });
         }
         return json({ error: { code: "not_found", message: "not found" } });
@@ -223,31 +220,15 @@ describe("ReviewPage", () => {
 
     renderReview();
 
-    const card = await screen.findByTestId("review-card");
-    fireEvent.pointerDown(card, {
-      button: 0,
-      pointerId: 1,
-      clientX: 20,
-      clientY: 300,
-    });
-    fireEvent.pointerMove(card, {
-      pointerId: 1,
-      clientX: 20,
-      clientY: 120,
-    });
-    fireEvent.pointerUp(card, {
-      pointerId: 1,
-      clientX: 20,
-      clientY: 120,
-    });
+    expect(await screen.findByDisplayValue("Coffee")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
 
-    await waitFor(() => {
-      expect(patched).toEqual({
-        payee: "Coffee",
-        label_id: null,
-        reviewed: true,
-      });
-    });
-    expect(await screen.findByText("All caught up")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("Lunch")).toBeInTheDocument();
+    expect(patchCount).toBe(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+
+    expect(await screen.findByDisplayValue("Coffee")).toBeInTheDocument();
+    expect(patchCount).toBe(0);
   });
 });

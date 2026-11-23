@@ -1,7 +1,6 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, apiErrorMessage } from "../api/client";
 import type { LabelWithCount } from "../api/types";
-import { EmptyState } from "./EmptyState";
 import { Notice } from "./Notice";
 import { useQuery } from "../hooks/useQuery";
 import { formatMinor, parseMoneyInput } from "../lib/money";
@@ -15,6 +14,13 @@ interface LabelsBudgetsPanelProps {
   userId: number;
   onChanged?: () => void;
   readOnly?: boolean;
+}
+
+interface LabelRowState {
+  key: string;
+  id: number | null;
+  name: string;
+  budget: string;
 }
 
 export function LabelsBudgetsPanel({
@@ -37,36 +43,30 @@ export function LabelsBudgetsPanel({
     [userId],
   );
 
-  const [labelName, setLabelName] = useState("");
-  const [labelError, setLabelError] = useState<string | null>(null);
-  const [labelSaving, setLabelSaving] = useState(false);
-
-  const [budgetValues, setBudgetValues] = useState<Record<number, string>>({});
-  const [budgetError, setBudgetError] = useState<string | null>(null);
-  const [budgetSaved, setBudgetSaved] = useState(false);
-  const [budgetSaving, setBudgetSaving] = useState(false);
+  const [rows, setRows] = useState<LabelRowState[]>([]);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [formSaved, setFormSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const newKey = useRef(0);
 
   useEffect(() => {
     const data = labelData.data;
     if (!data) {
       return;
     }
-    setBudgetValues((current) => {
-      const next: Record<number, string> = { ...current };
-      for (const label of data.labels) {
-        if (next[label.id] === undefined) {
-          const amount = data.budgets.get(label.id);
-          next[label.id] = amount === undefined ? "" : formatMinor(amount);
-        }
-      }
-      const ids = new Set(data.labels.map((label) => label.id));
-      for (const key of Object.keys(next)) {
-        if (!ids.has(Number(key))) {
-          delete next[Number(key)];
-        }
-      }
-      return next;
+    const existing = data.labels.map((label) => {
+      const amount = data.budgets.get(label.id);
+      return {
+        key: String(label.id),
+        id: label.id,
+        name: label.name,
+        budget: amount === undefined ? "" : formatMinor(amount),
+      };
     });
+    setRows((current) => [
+      ...existing,
+      ...current.filter((row) => row.id === null),
+    ]);
   }, [labelData.data]);
 
   function changed() {
@@ -74,86 +74,123 @@ export function LabelsBudgetsPanel({
     onChanged?.();
   }
 
-  async function createLabel(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setLabelError(null);
-    if (labelName.trim() === "") {
-      setLabelError("name is required");
-      return;
-    }
-    setLabelSaving(true);
-    try {
-      await api.createLabel(labelName, userId);
-      setLabelName("");
-      changed();
-    } catch (cause) {
-      setLabelError(apiErrorMessage(cause));
-    } finally {
-      setLabelSaving(false);
-    }
+  function addNewRow() {
+    newKey.current += 1;
+    setRows((current) => [
+      ...current,
+      { key: `new-${newKey.current}`, id: null, name: "", budget: "" },
+    ]);
   }
 
-  async function saveBudgets(event: FormEvent<HTMLFormElement>) {
+  function updateRow(key: string, field: "name" | "budget", value: string) {
+    setRows((current) =>
+      current.map((row) =>
+        row.key === key ? { ...row, [field]: value } : row,
+      ),
+    );
+  }
+
+  async function saveTable(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!labelData.data) {
+    const data = labelData.data;
+    if (!data) {
       return;
     }
-    setBudgetError(null);
-    setBudgetSaved(false);
+    setFormError(null);
+    setFormSaved(false);
 
-    const updates: Array<{ id: number; amount: number | null; name: string }> =
-      [];
-    for (const label of labelData.data.labels) {
-      const raw = budgetValues[label.id] ?? "";
-      const trimmed = raw.trim();
-      if (trimmed === "") {
-        updates.push({ id: label.id, amount: null, name: label.name });
+    const originals = new Map(
+      data.labels.map((label) => [label.id, label.name]),
+    );
+    const items: Array<{
+      id: number | null;
+      name: string;
+      amount: number | null;
+    }> = [];
+
+    for (const row of rows) {
+      const name = row.name.trim();
+      if (row.id === null && name === "") {
         continue;
       }
-      const parsed = parseMoneyInput(trimmed);
-      if (!parsed.ok) {
-        setBudgetError(`${label.name}: ${parsed.error}`);
+      if (name === "") {
+        setFormError("A label name is required.");
         return;
       }
-      if (parsed.minor < 0) {
-        setBudgetError(`${label.name}: amount must not be negative`);
-        return;
+      let amount: number | null = null;
+      const raw = row.budget.trim();
+      if (raw !== "") {
+        const parsed = parseMoneyInput(raw);
+        if (!parsed.ok) {
+          setFormError(`${name}: ${parsed.error}`);
+          return;
+        }
+        if (parsed.minor < 0) {
+          setFormError(`${name}: amount must not be negative`);
+          return;
+        }
+        amount = parsed.minor;
       }
-      updates.push({ id: label.id, amount: parsed.minor, name: label.name });
+      items.push({ id: row.id, name, amount });
     }
 
-    setBudgetSaving(true);
+    setSaving(true);
     try {
       await Promise.all(
-        updates.map((item) => {
-          if (item.amount === null) {
-            return api.deleteBudget(item.id);
+        items.map(async (item) => {
+          let id = item.id;
+          if (id === null) {
+            const created = await api.createLabel(item.name, userId);
+            id = created.id;
+          } else if (originals.get(id) !== item.name) {
+            await api.renameLabel(id, item.name);
           }
-          return api.setBudget(item.id, item.amount);
+          const previous = id === null ? undefined : data.budgets.get(id);
+          if (item.amount === null && previous !== undefined) {
+            await api.deleteBudget(id);
+          } else if (item.amount !== null && item.amount !== previous) {
+            await api.setBudget(id, item.amount);
+          }
         }),
       );
-      const saved: Record<number, string> = {};
-      for (const item of updates) {
-        saved[item.id] = item.amount === null ? "" : formatMinor(item.amount);
-      }
-      setBudgetValues((current) => ({ ...current, ...saved }));
-      setBudgetSaved(true);
+      setRows((current) => current.filter((row) => row.id !== null));
+      setFormSaved(true);
       changed();
     } catch (cause) {
-      setBudgetError(apiErrorMessage(cause));
+      setFormError(apiErrorMessage(cause));
     } finally {
-      setBudgetSaving(false);
+      setSaving(false);
     }
   }
 
-  const labels = labelData.data?.labels ?? [];
+  function removeRow(key: string, id: number | null) {
+    if (id === null) {
+      setRows((current) => current.filter((row) => row.key !== key));
+      return;
+    }
+    void removeLabel(id);
+  }
+
+  async function removeLabel(id: number) {
+    if (!window.confirm("Delete this label? The transactions stay.")) {
+      return;
+    }
+    try {
+      await api.deleteLabel(id);
+      changed();
+    } catch (cause) {
+      setFormError(apiErrorMessage(cause));
+    }
+  }
 
   return (
     <details className="panel setup-panel labels-panel">
       <summary className="labels-summary">
         <h2 className="section-title">Labels and budgets</h2>
         {labelData.data ? (
-          <span className="labels-summary-meta">{labels.length} labels</span>
+          <span className="labels-summary-meta">
+            {labelData.data.labels.length} labels
+          </span>
         ) : null}
       </summary>
 
@@ -163,44 +200,23 @@ export function LabelsBudgetsPanel({
             You can view these labels and budgets. You can only edit your own.
           </Notice>
         ) : null}
-        {budgetSaved ? <Notice kind="ok">Budgets updated.</Notice> : null}
-        {budgetError ? <Notice>{budgetError}</Notice> : null}
-        {labelError ? <Notice>{labelError}</Notice> : null}
+        {formSaved ? (
+          <Notice kind="ok">Labels and budgets updated.</Notice>
+        ) : null}
+        {formError ? <Notice>{formError}</Notice> : null}
         {labelData.error ? <Notice>{labelData.error}</Notice> : null}
 
-        {readOnly ? null : (
-          <form method="post" className="setup-form" onSubmit={createLabel}>
-            <label className="field field-grow">
-              <span className="field-label">New label</span>
-              <input
-                type="text"
-                name="label_name"
-                value={labelName}
-                onChange={(event) => setLabelName(event.target.value)}
-                required
-                maxLength={60}
-                className="input input-compact"
-                placeholder="Food"
-              />
-            </label>
-            <button
-              type="submit"
-              className="btn btn-primary btn-sm"
-              disabled={labelSaving}
-            >
-              {labelSaving ? "Creating…" : "Create"}
-            </button>
-          </form>
-        )}
-
-        {readOnly ? null : <form id="save-budgets" onSubmit={saveBudgets} />}
+        {readOnly ? null : <form id="labels-form" onSubmit={saveTable} />}
         <div className="table-card">
           <div className="table-wrap">
             <table className="data-table data-table-compact label-table">
               <thead>
                 <tr>
                   <th>Label</th>
-                  <th>Monthly budget</th>
+                  <th>
+                    <span className="th-long">Monthly budget</span>
+                    <span className="th-short">Budget</span>
+                  </th>
                   {readOnly ? null : (
                     <th className="cell-actions">
                       <span className="sr-only">Actions</span>
@@ -215,30 +231,18 @@ export function LabelsBudgetsPanel({
                       Loading labels…
                     </td>
                   </tr>
-                ) : labels.length === 0 ? (
-                  <tr>
-                    <td colSpan={readOnly ? 2 : 3} className="empty">
-                      <EmptyState inline title="No labels">
-                        {readOnly
-                          ? "This user has no labels."
-                          : "Create the first label above."}
-                      </EmptyState>
-                    </td>
-                  </tr>
                 ) : (
-                  labels.map((label) => (
+                  rows.map((row) => (
                     <LabelRow
-                      key={label.id}
-                      label={label}
-                      budgetValue={budgetValues[label.id] ?? ""}
-                      onBudgetChange={(value) => {
-                        setBudgetValues((current) => ({
-                          ...current,
-                          [label.id]: value,
-                        }));
-                      }}
-                      onChanged={changed}
-                      onError={setLabelError}
+                      key={row.key}
+                      row={row}
+                      onNameChange={(value) =>
+                        updateRow(row.key, "name", value)
+                      }
+                      onBudgetChange={(value) =>
+                        updateRow(row.key, "budget", value)
+                      }
+                      onDelete={() => removeRow(row.key, row.id)}
                       readOnly={readOnly}
                     />
                   ))
@@ -248,65 +252,50 @@ export function LabelsBudgetsPanel({
           </div>
         </div>
 
-        {labels.length > 0 && !readOnly ? (
+        {readOnly ? null : (
           <div className="form-actions setup-actions">
             <button
-              type="submit"
-              form="save-budgets"
-              className="btn btn-primary btn-sm"
-              disabled={budgetSaving}
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={addNewRow}
             >
-              {budgetSaving ? "Saving…" : "Save budgets"}
+              Add new label
+            </button>
+            <button
+              type="submit"
+              form="labels-form"
+              className="btn btn-primary btn-sm"
+              disabled={saving}
+            >
+              {saving ? "Saving…" : "Save"}
             </button>
           </div>
-        ) : null}
+        )}
       </div>
     </details>
   );
 }
 
 interface LabelRowProps {
-  label: LabelWithCount;
-  budgetValue: string;
+  row: LabelRowState;
+  onNameChange: (value: string) => void;
   onBudgetChange: (value: string) => void;
-  onChanged: () => void;
-  onError: (message: string) => void;
+  onDelete: () => void;
   readOnly: boolean;
 }
 
 function LabelRow({
-  label,
-  budgetValue,
+  row,
+  onNameChange,
   onBudgetChange,
-  onChanged,
-  onError,
+  onDelete,
   readOnly,
 }: LabelRowProps) {
-  const [name, setName] = useState(label.name);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    setName(label.name);
-  }, [label.name]);
-
-  async function rename(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSaving(true);
-    try {
-      await api.renameLabel(label.id, name);
-      onChanged();
-    } catch (cause) {
-      onError(apiErrorMessage(cause));
-    } finally {
-      setSaving(false);
-    }
-  }
-
   if (readOnly) {
     return (
       <tr>
-        <td>{label.name}</td>
-        <td>{budgetValue === "" ? "No budget" : budgetValue}</td>
+        <td>{row.name}</td>
+        <td>{row.budget === "" ? "No budget" : row.budget}</td>
         <td className="cell-actions" />
       </tr>
     );
@@ -315,68 +304,49 @@ function LabelRow({
   return (
     <tr>
       <td>
-        <form method="post" className="table-name-form" onSubmit={rename}>
+        <div className="table-name-form">
           <input
             type="text"
-            name="name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            required
+            value={row.name}
+            onChange={(event) => onNameChange(event.target.value)}
+            required={row.id !== null}
             maxLength={60}
             className="input input-compact"
-            aria-label="Label name"
+            aria-label={row.id === null ? "New label name" : "Label name"}
+            placeholder={row.id === null ? "New label" : undefined}
+            form="labels-form"
           />
-          <button
-            type="submit"
-            className="btn btn-secondary btn-xs"
-            disabled={saving}
-          >
-            Save
-          </button>
-        </form>
+        </div>
       </td>
       <td>
         <input
           type="text"
-          name={`budget_${label.id}`}
-          value={budgetValue}
-          form="save-budgets"
+          value={row.budget}
+          onChange={(event) => onBudgetChange(event.target.value)}
+          form="labels-form"
           inputMode="decimal"
           placeholder="0.00"
           className="input input-compact"
-          aria-label={`Monthly budget for ${label.name}`}
-          onChange={(event) => onBudgetChange(event.target.value)}
+          aria-label={
+            row.id === null
+              ? "Monthly budget for new label"
+              : `Monthly budget for ${row.name}`
+          }
         />
       </td>
       <td className="cell-actions">
         <div className="row-actions">
           <button
             type="button"
-            className="link-small text-danger"
-            onClick={() => {
-              void removeLabel(label, onChanged, onError);
-            }}
+            className="link-small text-danger icon-delete"
+            aria-label="Delete"
+            title="Delete"
+            onClick={onDelete}
           >
-            Delete
+            ×
           </button>
         </div>
       </td>
     </tr>
   );
-}
-
-async function removeLabel(
-  label: LabelWithCount,
-  onChanged: () => void,
-  onError: (message: string) => void,
-) {
-  if (!window.confirm("Delete this label? The transactions stay.")) {
-    return;
-  }
-  try {
-    await api.deleteLabel(label.id);
-    onChanged();
-  } catch (cause) {
-    onError(apiErrorMessage(cause));
-  }
 }

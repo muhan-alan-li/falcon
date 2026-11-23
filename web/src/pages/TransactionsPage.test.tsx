@@ -239,7 +239,7 @@ describe("TransactionsPage", () => {
 
     expect(await screen.findByText("View only.")).toBeInTheDocument();
     expect(
-      screen.queryByRole("link", { name: "New transaction" }),
+      screen.queryByRole("button", { name: "New transaction" }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Select" }),
@@ -309,6 +309,58 @@ describe("TransactionsPage", () => {
       screen.queryByRole("dialog", {
         name: /Transaction: EXAMPLE COFFEE SHOP/,
       }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("opens a new transaction card instead of a new page", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/v1/accounts")) {
+          return json({ accounts: [account] });
+        }
+        if (url.includes("/api/v1/labels")) {
+          return json({ labels: [label] });
+        }
+        if (url.includes("/api/v1/transactions")) {
+          return json({
+            transactions: [transaction],
+            total_count: 1,
+            included_count: 1,
+            total_minor: -1234,
+            limit: 20,
+            offset: 0,
+          });
+        }
+        return json({ error: { code: "not_found", message: "not found" } });
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={["/u/1/transactions"]}>
+        <Routes>
+          <Route
+            path="/u/:userId/transactions"
+            element={<TransactionsPage />}
+          />
+          <Route path="/u/:userId/transactions/new" element={<p>New page</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("EXAMPLE COFFEE SHOP")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "New transaction" }));
+
+    expect(
+      await screen.findByRole("dialog", { name: "New transaction" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Payee")).toHaveValue("");
+    expect(screen.queryByText("New page")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(
+      screen.queryByRole("dialog", { name: "New transaction" }),
     ).not.toBeInTheDocument();
   });
 });

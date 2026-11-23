@@ -124,11 +124,16 @@
 
   .pie-legend {
     width: 100%;
+    justify-self: stretch;
   }
 
   .data-table th,
   .data-table td {
     padding-inline: 12px;
+  }
+
+  .dashboard-breakdown .col-memo {
+    display: none;
   }
 
   .txn-table thead {
@@ -143,10 +148,10 @@
   }
 
   .txn-table tbody tr {
-    display: grid;
-    grid-template-columns: 22px minmax(0, 1fr) auto;
-    gap: 4px 10px;
-    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
     border-bottom: 1px solid var(--line);
   }
 
@@ -160,10 +165,7 @@
   }
 
   .txn-table .cell-check {
-    grid-column: 1;
-    grid-row: 1;
-    align-self: center;
-    width: auto;
+    flex: 0 0 auto;
   }
 
   .txn-table .cell-date {
@@ -176,14 +178,13 @@
   }
 
   .txn-table .cell-amount {
-    grid-column: 3;
-    grid-row: 1;
+    flex: 0 0 auto;
     font-size: 14px;
+    text-align: right;
   }
 
   .txn-table .cell-payee {
-    grid-column: 2;
-    grid-row: 2;
+    flex: 1 1 auto;
     min-width: 0;
   }
 
@@ -206,6 +207,21 @@
   .txn-table .col-account,
   .txn-table .col-source {
     display: none;
+  }
+
+  .txn-table .cell-date,
+  .txn-table .cell-actions,
+  .txn-table .cell-label,
+  .txn-table .row-sub {
+    display: none;
+  }
+
+  .txn-table td.cell-amount {
+    font-size: 13px;
+  }
+
+  .txn-table .cell-payee .payee-button {
+    min-height: 36px;
   }
 
   .txn-table .select-compact {
@@ -233,10 +249,6 @@
 
   .pager .btn-danger {
     margin-left: 0;
-  }
-
-  .label-table thead {
-    display: none;
   }
 
   .label-table,
@@ -841,17 +853,6 @@
     grid-column: 1 / -1;
   }
 
-  .label-table td:nth-child(2)::before {
-    display: block;
-    margin-bottom: 6px;
-    color: var(--muted);
-    content: "Monthly budget";
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-
   .label-table td.cell-actions {
     grid-column: 1 / -1;
   }
@@ -893,6 +894,15 @@
   .import-table td:nth-child(4)::after,
   .import-table td:nth-child(5)::before {
     font-size: 11px;
+  }
+
+  .detail-pane {
+    top: auto;
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    width: auto;
+    transform: none;
   }
 
   .detail-pane .pane-head {
@@ -965,14 +975,107 @@
     margin-top: 20px;
   }
 
-  .review-hint {
-    font-size: 12px;
-  }
-
   .site-footer {
     gap: 8px 16px;
     padding-block: 18px 28px;
     font-size: 11px;
+  }
+}
+
+/*
+ * Keep the mobile transaction row on one line. These rules follow the
+ * touch-sizing block. That block sets 14px padding for larger screens.
+ */
+@media (max-width: 640px) {
+  .txn-table tbody tr {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+  }
+}
+
+/*
+ * Keep the native table layout on mobile so the shared header row and
+ * the body cells use the same columns. These rules follow the
+ * touch-sizing block. That block stacks the cells into a card.
+ */
+@media (max-width: 720px) {
+  .label-table {
+    display: table;
+    table-layout: fixed;
+  }
+
+  .label-table thead {
+    display: table-header-group;
+  }
+
+  .label-table tbody {
+    display: table-row-group;
+  }
+
+  .label-table thead tr,
+  .label-table tbody tr {
+    display: table-row;
+    padding: 0;
+  }
+
+  .label-table thead th,
+  .label-table tbody td {
+    display: table-cell;
+    padding: 4px 6px;
+    border: 0;
+    vertical-align: middle;
+  }
+
+  .label-table thead th {
+    padding-top: 6px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--line-strong);
+  }
+
+  .label-table tbody tr {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .label-table thead th:first-child,
+  .label-table tbody td:first-child {
+    width: auto;
+  }
+
+  .label-table thead th:nth-child(2),
+  .label-table tbody td:nth-child(2) {
+    width: 88px;
+  }
+
+  .label-table thead th.cell-actions,
+  .label-table tbody td.cell-actions {
+    width: 32px;
+    text-align: right;
+  }
+
+  .label-table .th-long {
+    display: none;
+  }
+
+  .label-table .th-short {
+    display: inline;
+  }
+
+  .label-table .table-name-form .input,
+  .label-table tbody td:nth-child(2) .input {
+    width: 100%;
+    max-width: none;
+    min-height: 0;
+    height: 28px;
+    padding: 0 5px;
+    font-size: 12px;
+  }
+
+  .label-table .row-actions .link-small {
+    padding: 2px;
+    border: 0;
+    background: transparent;
   }
 }
 

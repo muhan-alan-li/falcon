@@ -351,7 +351,8 @@
   list-style: none;
   display: grid;
   gap: 6px;
-  max-width: 620px;
+  width: 100%;
+  justify-self: end;
 }
 
 .pie-legend-item {
@@ -487,22 +488,15 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: var(--surface);
-  cursor: grab;
-  touch-action: none;
   transition:
     transform 180ms ease,
     opacity 180ms ease;
-  user-select: none;
-  will-change: transform;
-}
-
-.review-card.is-dragging {
-  cursor: grabbing;
-  transition: none;
 }
 
 .review-card.is-leaving {
+  opacity: 0;
   pointer-events: none;
+  transform: translateY(-140%) rotate(-2deg);
 }
 
 .review-card-head {
@@ -550,7 +544,7 @@
 .review-card-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
   margin-top: 18px;
 }
@@ -559,13 +553,6 @@
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.review-hint {
-  color: var(--muted);
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .review-side {
@@ -664,9 +651,118 @@
 
 .setup-grid {
   display: grid;
-  grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   align-items: stretch;
+}
+
+.setup-grid > .setup-panel {
+  display: flex;
+  height: 340px;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.setup-grid > .setup-panel .panel-head {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.setup-grid > .setup-panel .panel-head .section-title {
+  display: -webkit-box;
+  min-width: 0;
+  min-height: 2.4em;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.setup-grid > .setup-panel > p {
+  flex: 0 0 auto;
+  margin-bottom: 4px;
+}
+
+.setup-grid > .setup-panel > .form-actions {
+  flex: 0 0 auto;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.connection-accounts {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.connection-table th,
+.connection-table td {
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.connection-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+
+.account-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.account-name-static,
+.connection-table .account-name-button {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+  text-decoration: none;
+}
+
+.connection-table .account-name-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.connection-table .account-name-button:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.status-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.status-dot-healthy {
+  background: var(--positive);
+}
+
+.status-dot-pending {
+  background: var(--warning);
+}
+
+.status-dot-unsupported {
+  background: var(--negative);
 }
 
 .setup-panel {
@@ -729,6 +825,16 @@
 
 .data-table-compact .table-name-form .input {
   max-width: 220px;
+}
+
+.label-table .th-short {
+  display: none;
+}
+
+.label-table .icon-delete {
+  padding: 0 8px;
+  font-size: 18px;
+  line-height: 1;
 }
 
 @media (max-width: 960px) {

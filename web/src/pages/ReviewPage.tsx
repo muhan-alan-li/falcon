@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, apiErrorMessage } from "../api/client";
 import type { Transaction } from "../api/types";
@@ -11,16 +11,6 @@ import { useQuery } from "../hooks/useQuery";
 import { useSession } from "../hooks/useSession";
 import { useUserId } from "../hooks/useUserId";
 import { formatMinor } from "../lib/money";
-
-const SWIPE_REVIEW_PX = 90;
-
-interface DragState {
-  active: boolean;
-  startX: number;
-  startY: number;
-  x: number;
-  y: number;
-}
 
 export function ReviewPage() {
   useDocumentTitle("Review");
@@ -48,15 +38,6 @@ export function ReviewPage() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
-  const [dragging, setDragging] = useState(false);
-  const drag = useRef<DragState>({
-    active: false,
-    startX: 0,
-    startY: 0,
-    x: 0,
-    y: 0,
-  });
 
   useEffect(() => {
     if (pending.data) {
@@ -76,14 +57,6 @@ export function ReviewPage() {
     setLabelId(current.label_id === null ? "" : String(current.label_id));
     setError(null);
     setLeaving(false);
-    setOffset({ x: 0, y: 0 });
-    drag.current = {
-      active: false,
-      startX: 0,
-      startY: 0,
-      x: 0,
-      y: 0,
-    };
   }, [current]);
 
   const labelOptions = useMemo(() => labels.data ?? [], [labels.data]);
@@ -96,6 +69,14 @@ export function ReviewPage() {
       setLabelId("");
     }
   }, [labelId, labels.data]);
+
+  function advance(updater: (existing: Transaction[]) => Transaction[]) {
+    setLeaving(true);
+    window.setTimeout(() => {
+      setItems(updater);
+      setLeaving(false);
+    }, 180);
+  }
 
   async function completeReview(exclude: boolean) {
     if (!current || saving) {
@@ -119,87 +100,26 @@ export function ReviewPage() {
               reviewed: true,
             },
       );
-      setLeaving(true);
-      window.setTimeout(() => {
-        setItems((existing) =>
-          existing.filter((item) => item.id !== current.id),
-        );
-        setLeaving(false);
-      }, 180);
+      advance((existing) => existing.filter((item) => item.id !== current.id));
     } catch (cause) {
       setError(apiErrorMessage(cause));
       setLeaving(false);
-      setOffset({ x: 0, y: 0 });
     } finally {
       setSaving(false);
     }
   }
 
-  function startDrag(event: PointerEvent<HTMLDivElement>) {
-    if (readOnly || saving || leaving) {
+  function skip() {
+    if (!current || saving || leaving) {
       return;
     }
-    if (event.button !== 0) {
-      return;
-    }
-    const target = event.target as HTMLElement | null;
-    if (target?.closest("input, select, button, textarea, a")) {
-      return;
-    }
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    drag.current = {
-      active: true,
-      startX: event.clientX,
-      startY: event.clientY,
-      x: 0,
-      y: 0,
-    };
-    setDragging(true);
+    setError(null);
+    // Keep the skipped card in the queue so the user can review it later.
+    advance((existing) => [
+      ...existing.filter((item) => item.id !== current.id),
+      current,
+    ]);
   }
-
-  function moveDrag(event: PointerEvent<HTMLDivElement>) {
-    if (!drag.current.active) {
-      return;
-    }
-    const next = {
-      x: event.clientX - drag.current.startX,
-      y: event.clientY - drag.current.startY,
-    };
-    drag.current = { ...drag.current, ...next };
-    setOffset(next);
-  }
-
-  function endDrag() {
-    if (!drag.current.active) {
-      return;
-    }
-    const { x, y } = drag.current;
-    drag.current = {
-      active: false,
-      startX: 0,
-      startY: 0,
-      x,
-      y,
-    };
-    setDragging(false);
-    if (y <= -SWIPE_REVIEW_PX && Math.abs(y) > Math.abs(x)) {
-      void completeReview(false);
-      return;
-    }
-    setOffset({ x: 0, y: 0 });
-  }
-
-  function cancelDrag() {
-    drag.current.active = false;
-    setDragging(false);
-    setOffset({ x: 0, y: 0 });
-  }
-
-  const cardStyle = leaving
-    ? { transform: "translateY(-140%) rotate(-2deg)", opacity: 0 }
-    : {
-        transform: `translate(${offset.x}px, ${offset.y}px) rotate(${offset.x / 45}deg)`,
-      };
 
   return (
     <div className="review-page">
@@ -248,19 +168,7 @@ export function ReviewPage() {
 
               <div className="review-carousel">
                 <div className="review-card-stack" aria-hidden="true" />
-                <div
-                  className={
-                    "review-card" +
-                    (dragging ? " is-dragging" : "") +
-                    (leaving ? " is-leaving" : "")
-                  }
-                  data-testid="review-card"
-                  style={cardStyle}
-                  onPointerDown={startDrag}
-                  onPointerMove={moveDrag}
-                  onPointerUp={endDrag}
-                  onPointerCancel={cancelDrag}
-                >
+                <div className={"review-card" + (leaving ? " is-leaving" : "")}>
                   <div className="review-card-head">
                     <div>
                       <p className="review-account">{current.account_name}</p>
@@ -318,8 +226,15 @@ export function ReviewPage() {
 
                   {readOnly ? null : (
                     <div className="review-card-actions">
-                      <span className="review-hint">Swipe up to review</span>
                       <div className="review-action-buttons">
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={skip}
+                          disabled={saving || leaving}
+                        >
+                          Skip
+                        </button>
                         <button
                           type="button"
                           className="btn btn-secondary"
