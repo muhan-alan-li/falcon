@@ -148,8 +148,8 @@ func (s *Store) ApplyScript(ctx context.Context, script string) error {
 	return nil
 }
 
-// Now returns the stored timestamp format.
-func Now() string { return time.Now().UTC().Format(time.RFC3339) }
+// Now returns the current time in the stored format: UTC, RFC 3339, seconds.
+func Now() string { return parseNow().Format(timeLayout) }
 
 func checkForeignKeys(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
