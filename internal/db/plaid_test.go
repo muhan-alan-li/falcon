@@ -318,7 +318,7 @@ func TestCSVImportRejectedForPlaidLinkedAccount(t *testing.T) {
 	if err != nil || len(created) != 1 {
 		t.Fatal(err)
 	}
-	_, err = st.CreateImport(ctx, domain.Import{
+	_, _, err = st.CreateImport(ctx, domain.Import{
 		AccountID:  created[0].ID,
 		FileName:   "x.csv",
 		StoredPath: "imports/x.csv",
@@ -552,7 +552,7 @@ func TestPlaidLinkedAccountStaysLinkedWhenItemNeedsReconnect(t *testing.T) {
 	if err != nil || !got.PlaidLinked {
 		t.Fatalf("account must stay linked: %+v %v", got, err)
 	}
-	_, err = st.CreateImport(ctx, domain.Import{
+	_, _, err = st.CreateImport(ctx, domain.Import{
 		AccountID: created[0].ID, FileName: "x.csv", StoredPath: "imports/x.csv",
 		SHA256: "sha-reconnect", Format: domain.FormatAmexCA,
 	}, []domain.Transaction{{AccountID: created[0].ID, PostedOn: "2026-10-01", AmountMinor: -100, Currency: "CAD", Payee: "X"}})

@@ -56,12 +56,14 @@ type Options struct {
 	PeriodEnd   *string
 }
 
-// Result reports one stored import.
+// Result reports one stored import. TransactionIDs lists the new rows so the
+// caller can queue them for classification.
 type Result struct {
-	ImportID   int64
-	RowCount   int
-	SHA256     string
-	StoredPath string
+	ImportID       int64
+	TransactionIDs []int64
+	RowCount       int
+	SHA256         string
+	StoredPath     string
 }
 
 // DuplicateError reports a file that the app imported before.
@@ -235,7 +237,7 @@ func Run(ctx context.Context, st *db.Store, cfg config.Config, opts Options) (Re
 		PeriodEnd:   opts.PeriodEnd,
 		ImportedAt:  time.Now().UTC(),
 	}
-	importID, err := st.CreateImport(ctx, imp, txs)
+	importID, transactionIDs, err := st.CreateImport(ctx, imp, txs)
 	if err != nil {
 		// On a conflict another import owns this file path. Keep it.
 		if !errors.Is(err, domain.ErrConflict) {
@@ -250,10 +252,11 @@ func Run(ctx context.Context, st *db.Store, cfg config.Config, opts Options) (Re
 		return Result{}, err
 	}
 	return Result{
-		ImportID:   importID,
-		RowCount:   len(txs),
-		SHA256:     sha,
-		StoredPath: storedRel,
+		ImportID:       importID,
+		TransactionIDs: transactionIDs,
+		RowCount:       len(txs),
+		SHA256:         sha,
+		StoredPath:     storedRel,
 	}, nil
 }
 

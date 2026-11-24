@@ -74,19 +74,20 @@ func (s *Store) ListImports(ctx context.Context, userID int64) ([]domain.Import,
 }
 
 // CreateImport writes one import record and all of its rows in one transaction.
+// It returns the new ids so the caller can queue them for classification.
 func (s *Store) CreateImport(
 	ctx context.Context,
 	imp domain.Import,
 	txs []domain.Transaction,
-) (int64, error) {
+) (int64, []int64, error) {
 	for i := range txs {
 		if err := domain.ValidateTransaction(&txs[i]); err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, mapErr(err)
+		return 0, nil, mapErr(err)
 	}
 	defer tx.Rollback()
 
@@ -96,10 +97,10 @@ func (s *Store) CreateImport(
 		WHERE pa.account_id = ?
 	)`, imp.AccountID).Scan(&linked)
 	if err != nil {
-		return 0, mapErr(err)
+		return 0, nil, mapErr(err)
 	}
 	if linked != 0 {
-		return 0, domain.ErrPlaidAccountLinked
+		return 0, nil, domain.ErrPlaidAccountLinked
 	}
 
 	importedAt := imp.ImportedAt
@@ -114,11 +115,11 @@ func (s *Store) CreateImport(
 		nullString(imp.PeriodStart), nullString(imp.PeriodEnd),
 		len(txs), importedAt.UTC().Format(timeLayout))
 	if err != nil {
-		return 0, mapErr(err)
+		return 0, nil, mapErr(err)
 	}
 	importID, err := res.LastInsertId()
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 
 	stmt, err := tx.PrepareContext(ctx, `
@@ -127,25 +128,43 @@ func (s *Store) CreateImport(
 			source_import_id, source, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, NULL, ?, 'csv', ?, ?)`)
 	if err != nil {
-		return 0, mapErr(err)
+		return 0, nil, mapErr(err)
 	}
 	defer stmt.Close()
 
 	now := parseNow().Format(timeLayout)
+	ids := make([]int64, 0, len(txs))
 	for i := range txs {
 		t := &txs[i]
 		t.AccountID = imp.AccountID
 		t.SourceImportID = &importID
-		if _, err := stmt.ExecContext(ctx,
-			t.AccountID, nullString(t.ExternalID), t.PostedOn, nullString(t.TransactedOn),
-			t.AmountMinor, t.Currency, t.Payee, t.Memo, importID, now, now); err != nil {
-			return 0, mapErr(err)
+		res, err := stmt.ExecContext(
+			ctx,
+			t.AccountID,
+			nullString(t.ExternalID),
+			t.PostedOn,
+			nullString(t.TransactedOn),
+			t.AmountMinor,
+			t.Currency,
+			t.Payee,
+			t.Memo,
+			importID,
+			now,
+			now,
+		)
+		if err != nil {
+			return 0, nil, mapErr(err)
 		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			return 0, nil, err
+		}
+		ids = append(ids, id)
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, mapErr(err)
+		return 0, nil, mapErr(err)
 	}
-	return importID, nil
+	return importID, ids, nil
 }
 
 func nullString(p *string) any {

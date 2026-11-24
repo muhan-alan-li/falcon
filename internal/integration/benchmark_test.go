@@ -60,7 +60,7 @@ func BenchmarkListTransactions100(b *testing.B) {
 			Memo:        "benchmark row",
 		}
 	}
-	_, err = st.CreateImport(ctx, domain.Import{
+	_, _, err = st.CreateImport(ctx, domain.Import{
 		AccountID:  account.ID,
 		FileName:   "benchmark.csv",
 		StoredPath: "imports/benchmark.csv",

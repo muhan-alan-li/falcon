@@ -244,7 +244,7 @@ func TestImportAndDuplicateHash(t *testing.T) {
 		AccountID: acct.ID, PostedOn: "2026-10-28", AmountMinor: -1000,
 		Currency: "CAD", Payee: "Store",
 	}}
-	id, err := st.CreateImport(ctx, imp, txs)
+	id, _, err := st.CreateImport(ctx, imp, txs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestImportAndDuplicateHash(t *testing.T) {
 	if got.Format != domain.FormatAmexCA {
 		t.Fatalf("import format = %q; want %q", got.Format, domain.FormatAmexCA)
 	}
-	_, err = st.CreateImport(ctx, imp, txs)
+	_, _, err = st.CreateImport(ctx, imp, txs)
 	if !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("want conflict, got %v", err)
 	}
@@ -278,11 +278,11 @@ func TestImportSameHashInAnotherAccount(t *testing.T) {
 		}}
 	}
 	impA, txA := mk(first)
-	if _, err := st.CreateImport(ctx, impA, txA); err != nil {
+	if _, _, err := st.CreateImport(ctx, impA, txA); err != nil {
 		t.Fatal(err)
 	}
 	impB, txB := mk(second)
-	if _, err := st.CreateImport(ctx, impB, txB); err != nil {
+	if _, _, err := st.CreateImport(ctx, impB, txB); err != nil {
 		t.Fatalf("second account must accept the same file: %v", err)
 	}
 	gotA, err := st.FindImportBySHAForAccount(ctx, first.ID, "abc")
@@ -487,14 +487,14 @@ func TestMigrationRebuildsImportsPerAccount(t *testing.T) {
 		AccountID: 2, FileName: "a.csv", StoredPath: "imports/2/abc-a.csv",
 		SHA256: "abc", Format: domain.FormatAmexCA, ImportedAt: time.Now().UTC(),
 	}
-	if _, err := st.CreateImport(ctx, imp, nil); err != nil {
+	if _, _, err := st.CreateImport(ctx, imp, nil); err != nil {
 		t.Fatalf("second account must accept the same file: %v", err)
 	}
 	// The same hash in the same account is still a conflict.
 	dup := imp
 	dup.AccountID = 1
 	dup.StoredPath = "imports/1/abc-a.csv"
-	if _, err := st.CreateImport(ctx, dup, nil); !errors.Is(err, domain.ErrConflict) {
+	if _, _, err := st.CreateImport(ctx, dup, nil); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("want a conflict in the same account, got %v", err)
 	}
 }
