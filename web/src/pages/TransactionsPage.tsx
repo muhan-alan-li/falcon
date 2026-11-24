@@ -35,6 +35,7 @@ export function TransactionsPage() {
   const tableRef = useRef<HTMLTableElement>(null);
   const pagerRef = useRef<HTMLDivElement>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [dataVersion, setDataVersion] = useState(0);
   const [newSync, setNewSync] = useState<string | null>(null);
   const [openTransactionId, setOpenTransactionId] = useState<number | null>(
@@ -260,6 +261,7 @@ export function TransactionsPage() {
           </button>
         </Notice>
       ) : null}
+      {notice ? <Notice kind="ok">{notice}</Notice> : null}
       {mutationError ? <Notice>{mutationError}</Notice> : null}
       {accounts.error ? <Notice>{accounts.error}</Notice> : null}
       {labels.error ? <Notice>{labels.error}</Notice> : null}
@@ -279,6 +281,7 @@ export function TransactionsPage() {
           onChanged={handleChanged}
           onDeleted={handleDeleted}
           onError={setMutationError}
+          onNotice={setNotice}
           onOpen={(transaction) => {
             setShowNewForm(false);
             setOpenTransactionId(transaction.id);

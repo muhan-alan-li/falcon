@@ -28,6 +28,7 @@ interface TransactionTableProps {
   onChanged: () => void;
   onDeleted: () => void;
   onError: (message: string) => void;
+  onNotice: (message: string) => void;
   onOpen: (transaction: Transaction) => void;
   readOnly?: boolean;
 }
@@ -45,6 +46,7 @@ export function TransactionTable({
   onChanged,
   onDeleted,
   onError,
+  onNotice,
   onOpen,
   readOnly = false,
 }: TransactionTableProps) {
@@ -153,6 +155,22 @@ export function TransactionTable({
       await api.bulkDeleteTransactions([...selected]);
       setSelected(new Set());
       onDeleted();
+    } catch (cause) {
+      onError(apiErrorMessage(cause));
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function generateSelected() {
+    if (selected.size === 0) {
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      await api.generateLabels([...selected]);
+      setSelected(new Set());
+      onNotice("Label generation queued.");
     } catch (cause) {
       onError(apiErrorMessage(cause));
     } finally {
@@ -438,16 +456,28 @@ export function TransactionTable({
       onOffsetChange={onOffsetChange}
       pagerExtra={
         filters.select && !readOnly ? (
-          <button
-            type="button"
-            className="btn btn-danger btn-sm"
-            onClick={() => {
-              void deleteSelected();
-            }}
-            disabled={bulkBusy || selected.size === 0}
-          >
-            Delete selected
-          </button>
+          <>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                void generateSelected();
+              }}
+              disabled={bulkBusy || selected.size === 0}
+            >
+              Generate labels
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              onClick={() => {
+                void deleteSelected();
+              }}
+              disabled={bulkBusy || selected.size === 0}
+            >
+              Delete selected
+            </button>
+          </>
         ) : undefined
       }
     />

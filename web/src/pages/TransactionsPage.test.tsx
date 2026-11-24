@@ -313,6 +313,146 @@ describe("TransactionsPage", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("generates a label from the transaction card", async () => {
+    const unlabeled = {
+      ...transaction,
+      id: 9,
+      label_id: null,
+      label_name: null,
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/transactions/generate-labels")) {
+        return json({ queued: 1 });
+      }
+      if (url.includes("/api/v1/accounts")) {
+        return json({ accounts: [account] });
+      }
+      if (url.includes("/api/v1/labels")) {
+        return json({ labels: [label] });
+      }
+      if (url.includes("/api/v1/transactions")) {
+        return json({
+          transactions: [unlabeled],
+          total_count: 1,
+          included_count: 1,
+          total_minor: -1234,
+          limit: 20,
+          offset: 0,
+        });
+      }
+      return json({ error: { code: "not_found", message: "not found" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={["/u/1/transactions"]}>
+        <SessionProvider
+          session={{
+            user: { id: 1, name: "Alex", email: "alex@example.com" },
+            users: [{ id: 1, name: "Alex", email: "alex@example.com" }],
+            plaid_enabled: false,
+            connections_enabled: false,
+            classify_enabled: true,
+          }}
+        >
+          <Routes>
+            <Route
+              path="/u/:userId/transactions"
+              element={<TransactionsPage />}
+            />
+          </Routes>
+        </SessionProvider>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open EXAMPLE COFFEE SHOP" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Generate label" }),
+    );
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/v1/transactions/generate-labels",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ ids: [9] }),
+        }),
+      );
+    });
+    expect(
+      await screen.findByText("Label generation queued."),
+    ).toBeInTheDocument();
+  });
+
+  it("queues label generation for selected transactions", async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/transactions/generate-labels")) {
+        return json({ queued: 1 });
+      }
+      if (url.includes("/api/v1/accounts")) {
+        return json({ accounts: [account] });
+      }
+      if (url.includes("/api/v1/labels")) {
+        return json({ labels: [label] });
+      }
+      if (url.includes("/api/v1/transactions")) {
+        return json({
+          transactions: [transaction],
+          total_count: 1,
+          included_count: 1,
+          total_minor: -1234,
+          limit: 20,
+          offset: 0,
+        });
+      }
+      return json({ error: { code: "not_found", message: "not found" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={["/u/1/transactions"]}>
+        <Routes>
+          <Route
+            path="/u/:userId/transactions"
+            element={<TransactionsPage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("EXAMPLE COFFEE SHOP")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    const checkbox = await screen.findByLabelText<HTMLInputElement>(
+      "Select EXAMPLE COFFEE SHOP",
+    );
+    await waitFor(() => {
+      if (!checkbox.checked) {
+        fireEvent.click(checkbox);
+      }
+      expect(
+        screen.getByRole("button", { name: "Generate labels" }),
+      ).toBeEnabled();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Generate labels" }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/v1/transactions/generate-labels",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ ids: [7] }),
+        }),
+      );
+    });
+    expect(
+      await screen.findByText("Label generation queued."),
+    ).toBeInTheDocument();
+  });
+
   it("opens a new transaction card instead of a new page", async () => {
     vi.stubGlobal(
       "fetch",
