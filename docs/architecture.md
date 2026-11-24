@@ -13,6 +13,7 @@ internal/api         HTTP: routes, auth, scope checks, JSON
 internal/plaid/sync  background worker for Plaid jobs
 internal/plaid       Plaid API client, link flow, sync, webhook
 internal/importer    CSV readers and the import path
+internal/classify    global text classifier and its worker
 internal/db          SQLite store, one file for each table group
 internal/web         embedded build output
 internal/access      Cloudflare Access token check
@@ -175,6 +176,27 @@ Profile name: `amex_ca`. Source: the online banking activity export.
 | `currency` | account | CAD. |
 | `external_id` | `Reference` | Remove the outer single quotes. |
 | `memo` | `Additional Information` | |
+
+## Label generation
+
+- Label generation is off by default with `BUDGET_CLASSIFY_ENABLED=0`. Set
+  `BUDGET_CLASSIFY_THRESHOLD` to change the minimum score. The default is 0.50.
+- The classifier is global and in process. It uses TF-IDF vectors and one
+  centroid for each label name and money direction. It needs no API key.
+- Training rows are all labeled transactions with `excluded = 0`,
+  `needs_review = 0`, and no delete marker. Rows sent for labeling are
+  unlabeled, so a wrong label cannot enter the training set.
+- The model stays in memory. The service rebuilds it when the training rows
+  change.
+- One worker drains an in-memory channel. Jobs are not saved. A restart drops
+  pending jobs, and the user can run the action again.
+- Import queues the new row ids. The transactions page has a "Generate labels"
+  bulk action, and the transaction card has a "Generate label" action for an
+  unlabeled row. The overview breakdown opens the same card. All label requests
+  use `POST /api/v1/transactions/generate-labels`.
+- The worker sets a label only when the score reaches the threshold and the
+  user owns a label with the predicted name and kind. It never creates a label
+  and it never changes a label set by a user.
 
 ## Plaid
 
