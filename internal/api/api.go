@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/muhan-alan-li/falcon/internal/access"
+	"github.com/muhan-alan-li/falcon/internal/classify"
 	"github.com/muhan-alan-li/falcon/internal/db"
 	"github.com/muhan-alan-li/falcon/internal/domain"
 	"github.com/muhan-alan-li/falcon/internal/plaid"
@@ -29,6 +30,8 @@ type Options struct {
 	ConnectionsEmails []string
 	// Plaid serves the Plaid routes. It is nil when Plaid is off.
 	Plaid *plaid.Service
+	// Classify queues label jobs. It is nil when classification is off.
+	Classify *classify.Worker
 }
 
 type linkTokenRateLimiter struct {
@@ -67,6 +70,7 @@ type api struct {
 	allowed       map[string]struct{}
 	connections   map[string]struct{}
 	plaid         *plaid.Service
+	classify      *classify.Worker
 	linkTokenRate *linkTokenRateLimiter
 }
 
@@ -80,6 +84,7 @@ func New(st *db.Store, opts Options) http.Handler {
 		allowed:       emailSet(opts.AllowedEmails),
 		connections:   emailSet(opts.ConnectionsEmails),
 		plaid:         opts.Plaid,
+		classify:      opts.Classify,
 		linkTokenRate: newLinkTokenRateLimiter(),
 	}
 	r := chi.NewRouter()
@@ -108,6 +113,7 @@ func New(st *db.Store, opts Options) http.Handler {
 		r.Post("/api/v1/transactions", a.createTransaction)
 		r.Get("/api/v1/transactions/export.csv", a.exportTransactionsCSV)
 		r.Post("/api/v1/transactions/bulk-delete", a.bulkDeleteTransactions)
+		r.Post("/api/v1/transactions/generate-labels", a.generateLabels)
 		r.Get("/api/v1/transactions/{id}", a.getTransaction)
 		r.Patch("/api/v1/transactions/{id}", a.patchTransaction)
 		r.Delete("/api/v1/transactions/{id}", a.deleteTransaction)
@@ -224,5 +230,6 @@ func (a *api) me(w http.ResponseWriter, r *http.Request) {
 		Users:              users,
 		PlaidEnabled:       a.plaidAvailable(),
 		ConnectionsEnabled: a.connectionsEnabled(user),
+		ClassifyEnabled:    a.classify != nil,
 	})
 }

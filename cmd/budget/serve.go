@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/muhan-alan-li/falcon/internal/access"
 	"github.com/muhan-alan-li/falcon/internal/api"
+	"github.com/muhan-alan-li/falcon/internal/classify"
 	"github.com/muhan-alan-li/falcon/internal/config"
 	"github.com/muhan-alan-li/falcon/internal/httpx"
 	"github.com/muhan-alan-li/falcon/internal/plaid"
@@ -138,6 +140,7 @@ func runServe(cfg config.Config, args []string) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	logf := func(format string, args ...any) { log.Printf(format, args...) }
 	var svc *plaid.Service
 	if cfg.PlaidEnabled {
 		var err error
@@ -151,12 +154,19 @@ func runServe(cfg config.Config, args []string) error {
 			go worker.Run(ctx)
 		}
 	}
+	var labelWorker *classify.Worker
+	if cfg.ClassifyEnabled {
+		svc := classify.NewService(st, cfg.ClassifyThreshold, logf)
+		labelWorker = classify.NewWorker(svc, 1024, logf)
+		go labelWorker.Run(ctx)
+	}
 	root := http.NewServeMux()
 	root.Handle("/api/v1/", api.New(st, api.Options{
 		DevUserEmail:      *devUser,
 		AllowedEmails:     allowedEmails,
 		ConnectionsEmails: cfg.ConnectionsEmails,
 		Plaid:             svc,
+		Classify:          labelWorker,
 	}))
 	root.Handle("/", web.New())
 	handler := httpx.SameOriginGuardExempt(root, http.MethodPost, "/api/v1/plaid/webhook")

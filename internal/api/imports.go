@@ -343,6 +343,11 @@ func (a *api) createImport(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
+		if ids, err := a.st.ListTransactionIDsByImport(r.Context(), imp.ID); err != nil {
+			slog.Warn("label generation ids failed", "import_id", imp.ID, "err", err)
+		} else if err := a.queueClassify(acct.UserID, ids); err != nil {
+			slog.Warn("label generation not queued", "import_id", imp.ID, "err", err)
+		}
 		writeJSON(
 			w,
 			http.StatusCreated,
@@ -388,6 +393,9 @@ func (a *api) createImport(w http.ResponseWriter, r *http.Request) {
 		)
 		writeErrorCode(w, http.StatusBadRequest, "import_failed", err.Error())
 		return
+	}
+	if err := a.queueClassify(acct.UserID, res.TransactionIDs); err != nil {
+		slog.Warn("label generation not queued", "import_id", res.ImportID, "err", err)
 	}
 
 	imp, err := a.st.GetImport(r.Context(), res.ImportID)

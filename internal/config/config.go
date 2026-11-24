@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,6 +16,10 @@ const (
 
 	DefaultPlaidSyncInterval = 6 * time.Hour
 	DefaultPlaidMaxItems     = 2
+
+	// A centroid score is a cosine value, not a probability, so it is lower
+	// than a classifier probability for the same confident match.
+	DefaultClassifyThreshold = 0.50
 )
 
 // Config holds the runtime settings of the server.
@@ -53,6 +58,11 @@ type Config struct {
 	PlaidTokenKey     string
 	PlaidSyncInterval time.Duration
 	PlaidMaxItems     int
+
+	// Classify enables transaction labeling and sets the minimum centroid
+	// score for an automatic label.
+	ClassifyEnabled   bool
+	ClassifyThreshold float64
 }
 
 // Load reads the configuration from the environment.
@@ -76,7 +86,22 @@ func Load() Config {
 		PlaidTokenKey:     strings.TrimSpace(os.Getenv("BUDGET_PLAID_TOKEN_KEY")),
 		PlaidSyncInterval: plaidSyncInterval(),
 		PlaidMaxItems:     plaidMaxItems(),
+
+		ClassifyEnabled:   envBool("BUDGET_CLASSIFY_ENABLED"),
+		ClassifyThreshold: classifyThreshold(),
 	}
+}
+
+func classifyThreshold() float64 {
+	v := strings.TrimSpace(os.Getenv("BUDGET_CLASSIFY_THRESHOLD"))
+	if v == "" {
+		return DefaultClassifyThreshold
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil || f < 0 || f > 1 || math.IsNaN(f) {
+		return DefaultClassifyThreshold
+	}
+	return f
 }
 
 func plaidMaxItems() int {

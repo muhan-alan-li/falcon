@@ -231,4 +231,5 @@ type Session struct {
 	Users              []User `json:"users"`
 	PlaidEnabled       bool   `json:"plaid_enabled"`
 	ConnectionsEnabled bool   `json:"connections_enabled"`
+	ClassifyEnabled    bool   `json:"classify_enabled"`
 }
