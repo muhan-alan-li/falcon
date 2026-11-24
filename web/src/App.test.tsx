@@ -18,6 +18,7 @@ function session(connectionsEnabled: boolean) {
     users: [{ id: 1, name: "Alex", email: "alex@example.com" }],
     plaid_enabled: true,
     connections_enabled: connectionsEnabled,
+    classify_enabled: false,
   };
 }
 

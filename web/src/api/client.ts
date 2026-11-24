@@ -228,6 +228,13 @@ export const api = {
     });
   },
 
+  generateLabels(ids: number[]): Promise<{ queued: number }> {
+    return request<{ queued: number }>("/transactions/generate-labels", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
+    });
+  },
+
   dashboard(
     userId: number,
     month?: string,

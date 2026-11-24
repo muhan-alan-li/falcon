@@ -40,6 +40,7 @@ export interface Session {
   users: User[];
   plaid_enabled: boolean;
   connections_enabled: boolean;
+  classify_enabled: boolean;
 }
 
 export interface LabelWithCount extends Label {

@@ -225,6 +225,7 @@ describe("TransactionsPage", () => {
             ],
             plaid_enabled: true,
             connections_enabled: true,
+            classify_enabled: false,
           }}
         >
           <Routes>

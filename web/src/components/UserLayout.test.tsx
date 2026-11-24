@@ -26,6 +26,7 @@ const session = {
   ],
   plaid_enabled: true,
   connections_enabled: false,
+  classify_enabled: false,
 };
 
 afterEach(() => {
