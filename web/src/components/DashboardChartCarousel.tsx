@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 
-import type { CategoryIncome, CategorySpend, LabelKind } from "../api/types";
+import type {
+  CategoryIncome,
+  CategorySpend,
+  LabelKind,
+  Transaction,
+} from "../api/types";
 import { formatMinor } from "../lib/money";
 import { CategoryBreakdown, type BreakdownCategory } from "./CategoryBreakdown";
 import { PieChart, categoryKey, type ChartDatum } from "./PieChart";
@@ -17,6 +22,7 @@ interface DashboardChartCarouselProps {
   month: string;
   userId: number;
   accountId?: number;
+  onOpenTransaction: (transaction: Transaction) => void;
 }
 
 interface ChartPage {
@@ -83,6 +89,7 @@ export function DashboardChartCarousel({
   month,
   userId,
   accountId,
+  onOpenTransaction,
 }: DashboardChartCarouselProps) {
   const [page, setPage] = useState<LabelKind>("out");
   const [selectedOut, setSelectedOut] = useState<string | null>(null);
@@ -282,6 +289,7 @@ export function DashboardChartCarousel({
                 month={month}
                 userId={userId}
                 accountId={accountId}
+                onOpen={onOpenTransaction}
                 onClose={() =>
                   (page === "out" ? setSelectedOut : setSelectedIn)(null)
                 }

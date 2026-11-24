@@ -18,6 +18,7 @@ export function CategoryBreakdown({
   month,
   userId,
   accountId,
+  onOpen,
   onClose,
 }: {
   category: BreakdownCategory;
@@ -25,6 +26,7 @@ export function CategoryBreakdown({
   month: string;
   userId: number;
   accountId?: number;
+  onOpen: (transaction: Transaction) => void;
   onClose: () => void;
 }) {
   const bounds = monthBounds(month);
@@ -83,9 +85,25 @@ export function CategoryBreakdown({
               </thead>
               <tbody>
                 {transactions.map((tx) => (
-                  <tr key={tx.id}>
+                  <tr
+                    key={tx.id}
+                    onClick={() => onOpen(tx)}
+                    className="row-clickable"
+                  >
                     <td>{tx.posted_on}</td>
-                    <td>{tx.payee || "—"}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="payee-link payee-button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onOpen(tx);
+                        }}
+                        aria-label={`Open ${tx.payee}`}
+                      >
+                        {tx.payee || "—"}
+                      </button>
+                    </td>
                     <td className="col-memo">{tx.memo || "—"}</td>
                     <td
                       className={

@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { ApiError, api } from "../api/client";
+import type { Transaction } from "../api/types";
 import { DashboardChartCarousel } from "../components/DashboardChartCarousel";
 import { Notice } from "../components/Notice";
+import { TransactionDetailPane } from "../components/TransactionDetailPane";
 import { PageHead } from "../components/PageHead";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useQuery } from "../hooks/useQuery";
@@ -40,10 +42,12 @@ export function DashboardPage() {
     (signal) => api.listAccounts(userId, signal),
     [userId],
   );
-  const { data, error, loading } = useQuery(
+  const labels = useQuery((signal) => api.listLabels(userId, signal), [userId]);
+  const dashboardQuery = useQuery(
     (signal) => api.dashboard(userId, month || undefined, accountId, signal),
     [userId, month, accountId],
   );
+  const { data, error, loading } = dashboardQuery;
   const months = useQuery(
     (signal) => api.dashboardMonths(userId, accountId, signal),
     [userId, accountId],
@@ -66,6 +70,9 @@ export function DashboardPage() {
     [userId],
   );
   const [bannerDismissed, setBannerDismissed] = useState(false);
+  const [openTransaction, setOpenTransaction] = useState<Transaction | null>(
+    null,
+  );
 
   useEffect(() => {
     const key = `plaid-banner-dismissed:${userId}`;
@@ -320,11 +327,28 @@ export function DashboardPage() {
                 month={shownMonth}
                 userId={userId}
                 accountId={accountId}
+                onOpenTransaction={setOpenTransaction}
               />
             </section>
           </>
         ) : null}
       </div>
+      {openTransaction ? (
+        <TransactionDetailPane
+          transaction={openTransaction}
+          userId={userId}
+          accounts={accounts.data ?? []}
+          labels={labels.data ?? []}
+          readOnly={readOnly}
+          onClose={() => setOpenTransaction(null)}
+          onChanged={() => {
+            setOpenTransaction(null);
+            dashboardQuery.reload();
+            accounts.reload();
+            labels.reload();
+          }}
+        />
+      ) : null}
     </>
   );
 }

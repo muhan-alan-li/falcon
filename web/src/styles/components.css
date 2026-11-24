@@ -530,6 +530,10 @@ button.link-small {
   background: var(--surface-2);
 }
 
+.row-clickable {
+  cursor: pointer;
+}
+
 .data-table tbody tr:last-child td {
   border-bottom: 0;
 }

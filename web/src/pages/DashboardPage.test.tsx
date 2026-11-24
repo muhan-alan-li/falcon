@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { DashboardPage } from "./DashboardPage";
@@ -243,6 +244,94 @@ describe("DashboardPage", () => {
     expect(transactionCall).toContain("from=2026-10-01");
     expect(transactionCall).toContain("to=2026-10-31");
     expect(transactionCall).toContain("excluded=false");
+  });
+
+  it("opens a breakdown transaction in the card view", async () => {
+    const tx = {
+      id: 11,
+      account_id: 1,
+      account_name: "Amex",
+      external_id: null,
+      posted_on: "2026-10-28",
+      transacted_on: null,
+      amount_minor: -11088,
+      currency: "CAD",
+      payee: "Corner Store",
+      memo: "Weekly shop",
+      label_id: 1,
+      label_name: "Groceries",
+      excluded: false,
+      deleted_at: null,
+      source: "csv",
+      pending: false,
+      needs_review: false,
+      review_reason: "",
+      original_amount_minor: null,
+      original_currency: "",
+      fx_rate: "",
+      deleted_by: "",
+      source_import_id: 1,
+      source_file_name: "activity.csv",
+      created_at: "2026-10-28T00:00:00Z",
+      updated_at: "2026-10-28T00:00:00Z",
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/accounts")) {
+        return json({ accounts });
+      }
+      if (url.includes("/api/v1/labels")) {
+        return json({
+          labels: [
+            {
+              id: 1,
+              user_id: 1,
+              name: "Groceries",
+              kind: "out",
+              created_at: "2026-01-01T00:00:00Z",
+              transaction_count: 14,
+            },
+          ],
+        });
+      }
+      if (url.includes("/api/v1/dashboard/months")) {
+        return json({ months: ["2026-10"] });
+      }
+      if (url.includes("/api/v1/dashboard")) {
+        return json(dashboard);
+      }
+      if (url.includes("/api/v1/plaid/items")) {
+        return json({ items: [] });
+      }
+      if (url.includes("/api/v1/imports")) {
+        return json({ imports: [] });
+      }
+      if (url.includes("/api/v1/transactions")) {
+        return json({
+          transactions: [tx],
+          total_count: 1,
+          included_count: 1,
+          total_minor: -11088,
+          limit: 200,
+          offset: 0,
+        });
+      }
+      return json({ error: { code: "not_found", message: "not found" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderDashboard("/u/1/dashboard?month=2026-10");
+
+    fireEvent.click(await screen.findByText("Groceries"));
+    const breakdown = await screen.findByRole("region", {
+      name: "Groceries breakdown",
+    });
+    fireEvent.click(
+      within(breakdown).getByRole("button", { name: "Open Corner Store" }),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Transaction: Corner Store" }),
+    ).toBeInTheDocument();
   });
 
   it("sends the selected account to the dashboard query", async () => {
