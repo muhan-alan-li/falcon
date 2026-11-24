@@ -2,11 +2,14 @@ import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, apiErrorMessage } from "../api/client";
 import type { ImportRecord } from "../api/types";
+import { AccountCreatePane } from "../components/AccountCreatePane";
 import { EmptyState } from "../components/EmptyState";
+import { ManualAccountsPanel } from "../components/ManualAccountsPanel";
 import { Notice } from "../components/Notice";
 import { PageHead } from "../components/PageHead";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useQuery } from "../hooks/useQuery";
+import { useSession } from "../hooks/useSession";
 import { useUserId } from "../hooks/useUserId";
 import { formatTimestamp } from "../lib/period";
 
@@ -67,6 +70,8 @@ export function ImportsPage() {
   useDocumentTitle("Imports");
   const navigate = useNavigate();
   const userId = useUserId();
+  const session = useSession();
+  const readOnly = session !== null && session.user.id !== userId;
   const data = useQuery(
     async (signal) => {
       const [imports, accounts] = await Promise.all([
@@ -86,6 +91,7 @@ export function ImportsPage() {
   const [uploading, setUploading] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [attempted, setAttempted] = useState(false);
+  const [creatingAccount, setCreatingAccount] = useState(false);
 
   const rows = data.data?.imports ?? [];
   const accounts = data.data?.accounts ?? [];
@@ -136,7 +142,20 @@ export function ImportsPage() {
 
   return (
     <>
-      <PageHead title="Imports" />
+      <PageHead
+        title="Imports"
+        actions={
+          readOnly ? undefined : (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setCreatingAccount(true)}
+            >
+              New account
+            </button>
+          )
+        }
+      />
 
       {data.error ? <Notice>{data.error}</Notice> : null}
       {error ? <Notice>{error}</Notice> : null}
@@ -319,6 +338,19 @@ export function ImportsPage() {
           </table>
         </div>
       </div>
+
+      <ManualAccountsPanel accounts={accounts} />
+
+      {creatingAccount ? (
+        <AccountCreatePane
+          userId={userId}
+          onClose={() => setCreatingAccount(false)}
+          onSaved={(account) => {
+            setAccountId(String(account.id));
+            data.reload();
+          }}
+        />
+      ) : null}
     </>
   );
 }

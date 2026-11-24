@@ -96,15 +96,19 @@ func TestAccountFormatIsValidatedAndStored(t *testing.T) {
 	if acct.Format != domain.FormatAmexCA {
 		t.Fatalf("format = %q; want %q", acct.Format, domain.FormatAmexCA)
 	}
-	for _, format := range []string{"", "unknown"} {
-		_, err := st.CreateAccount(ctx, domain.Account{
-			UserID: testUserID(t, st),
-			Name:   "Bad " + format, Type: domain.AccountCreditCard, Currency: "CAD",
-			Format: format,
-		})
-		if !errors.Is(err, domain.ErrValidation) {
-			t.Fatalf("format %q: want validation error, got %v", format, err)
-		}
+	_, err := st.CreateAccount(ctx, domain.Account{
+		UserID: testUserID(t, st), Name: "Manual", Type: domain.AccountChequing,
+		Currency: "CAD",
+	})
+	if err != nil {
+		t.Fatalf("manual account: %v", err)
+	}
+	_, err = st.CreateAccount(ctx, domain.Account{
+		UserID: testUserID(t, st), Name: "Bad", Type: domain.AccountCreditCard,
+		Currency: "CAD", Format: "unknown",
+	})
+	if !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("want validation error, got %v", err)
 	}
 }
 

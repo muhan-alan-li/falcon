@@ -12,6 +12,8 @@ records the parts that the code does not say by itself.
 
 - Dates use `YYYY-MM-DD`. Timestamps use RFC 3339 in UTC.
 - Money is a signed integer in minor units. Money out is negative.
+- `POST /api/v1/accounts` accepts an empty `format`. Such an account holds manual
+  transactions and cannot import a statement.
 - A mutation with an `Origin` header must have a same-origin host. Otherwise the
   server returns HTTP 403.
 - JSON mutations use `Content-Type: application/json` and a body of at most

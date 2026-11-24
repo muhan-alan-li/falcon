@@ -9,10 +9,10 @@ import {
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ConnectionsPage } from "./ConnectionsPage";
 
-function json(body: unknown): Promise<Response> {
+function json(body: unknown, status = 200): Promise<Response> {
   return Promise.resolve(
     new Response(JSON.stringify(body), {
-      status: 200,
+      status,
       headers: { "Content-Type": "application/json" },
     }),
   );
@@ -99,6 +99,60 @@ describe("ConnectionsPage", () => {
     expect(
       screen.queryByRole("columnheader", { name: "Status" }),
     ).not.toBeInTheDocument();
+    expect(await screen.findByText("Manual accounts")).toBeInTheDocument();
+
+    const panel = document.querySelector("details.accounts-panel");
+    const grid = document.querySelector(".setup-grid");
+    expect(panel).not.toBeNull();
+    expect(grid).not.toBeNull();
+    expect(
+      panel!.compareDocumentPosition(grid!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("creates a manual account from the page header", async () => {
+    const created = {
+      id: 9,
+      user_id: 1,
+      name: "Wallet",
+      type: "chequing",
+      currency: "CAD",
+      format: "",
+      plaid_linked: false,
+      created_at: "2026-11-23T20:00:00Z",
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/v1/accounts") && init?.method === "POST") {
+        return json(created, 201);
+      }
+      if (url.includes("/api/v1/plaid/items")) {
+        return json({ items: [] });
+      }
+      return json({ error: { code: "not_found", message: "not found" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "New account" }));
+    expect(
+      await screen.findByRole("dialog", { name: "New account" }),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Account name"), {
+      target: { value: "Wallet" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+
+    expect(
+      await screen.findByText(
+        "Account created. You can add transactions to it.",
+      ),
+    ).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/accounts",
+      expect.objectContaining({ method: "POST" }),
+    );
   });
 
   it("renames a mapped account from an edit card", async () => {

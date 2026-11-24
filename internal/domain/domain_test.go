@@ -58,6 +58,12 @@ func TestValidateAccount(t *testing.T) {
 	if !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("want validation error, got %v", err)
 	}
+	manual := domain.Account{
+		Name: "Wallet", Type: domain.AccountChequing, Currency: "CAD",
+	}
+	if err := domain.ValidateAccount(&manual); err != nil {
+		t.Fatalf("manual account: %v", err)
+	}
 	unknown := domain.Account{
 		Name: "Amex", Type: domain.AccountCreditCard, Currency: "CAD",
 		Format: "unknown",

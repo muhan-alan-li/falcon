@@ -87,6 +87,8 @@ Rules:
   out or `in` for money in. A budget belongs to one money out label. A
   transaction inherits the user of its account.
 - An account name and a label name are unique for one user.
+- A manual account has an empty format. It holds hand-entered transactions. A
+  CSV or PDF import into a manual account returns a clear error.
 - An import is unique per account and file hash. Two accounts can import the
   same file.
 - A transaction cannot use a label of another user.

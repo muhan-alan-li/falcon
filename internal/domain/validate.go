@@ -18,13 +18,12 @@ const (
 	FormatWealthsimpleCA = "wealthsimple_ca"
 )
 
-// ValidateAccountFormat checks that the format is one of the parser ids.
+// ValidateAccountFormat checks the format. An empty format marks an account
+// that accepts manual transactions only. The importer reports that case.
 func ValidateAccountFormat(format string) error {
 	switch format {
-	case FormatAmexCA, FormatWealthsimpleCA:
+	case "", FormatAmexCA, FormatWealthsimpleCA:
 		return nil
-	case "":
-		return Invalid("format", "format is required")
 	default:
 		return Invalid("format", fmt.Sprintf("unknown format %q", format))
 	}

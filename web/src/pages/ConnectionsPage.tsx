@@ -3,10 +3,13 @@ import { Link } from "react-router-dom";
 import { usePlaidLink } from "react-plaid-link";
 import { api, apiErrorMessage } from "../api/client";
 import type { PlaidAccountView, PlaidItemView } from "../api/types";
+import { AccountCreatePane } from "../components/AccountCreatePane";
 import { AccountEditPane } from "../components/AccountEditPane";
+import { ManualAccountsPanel } from "../components/ManualAccountsPanel";
 import { Notice } from "../components/Notice";
 import { PageHead } from "../components/PageHead";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
+import { useQuery } from "../hooks/useQuery";
 import { useSession } from "../hooks/useSession";
 import { useUserId } from "../hooks/useUserId";
 import { formatTimestamp } from "../lib/period";
@@ -62,7 +65,13 @@ export function ConnectionsPage() {
     itemId: number;
     account: PlaidAccountView;
   } | null>(null);
+  const [creatingAccount, setCreatingAccount] = useState(false);
+  const [createdNotice, setCreatedNotice] = useState(false);
   const [pollNonce, setPollNonce] = useState(0);
+  const accounts = useQuery(
+    (signal) => api.listAccounts(userId, signal),
+    [userId],
+  );
 
   async function load(signal?: AbortSignal, quiet = false): Promise<void> {
     if (!quiet) {
@@ -193,9 +202,21 @@ export function ConnectionsPage() {
         title="Connections"
         actions={
           readOnly ? undefined : (
-            <Link to={`/u/${userId}/onboarding`} className="btn btn-primary">
-              Connect another bank
-            </Link>
+            <>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setCreatedNotice(false);
+                  setCreatingAccount(true);
+                }}
+              >
+                New account
+              </button>
+              <Link to={`/u/${userId}/onboarding`} className="btn btn-primary">
+                Connect another bank
+              </Link>
+            </>
           )
         }
       />
@@ -204,6 +225,11 @@ export function ConnectionsPage() {
         <Notice kind="ok" title="View only.">
           You can view this user's bank connections. You can only change your
           own.
+        </Notice>
+      ) : null}
+      {createdNotice ? (
+        <Notice kind="ok">
+          Account created. You can add transactions to it.
         </Notice>
       ) : null}
 
@@ -224,6 +250,9 @@ export function ConnectionsPage() {
       ) : null}
       {actionError ? <Notice>{actionError}</Notice> : null}
       {error ? <Notice>{error}</Notice> : null}
+
+      {accounts.error ? <Notice>{accounts.error}</Notice> : null}
+      <ManualAccountsPanel accounts={accounts.data ?? []} />
 
       {reconnect ? (
         <ReconnectOpener
@@ -385,6 +414,16 @@ export function ConnectionsPage() {
           onClose={() => setEditingAccount(null)}
           onSaved={() => {
             void load(undefined, true);
+          }}
+        />
+      ) : null}
+      {creatingAccount ? (
+        <AccountCreatePane
+          userId={userId}
+          onClose={() => setCreatingAccount(false)}
+          onSaved={() => {
+            accounts.reload();
+            setCreatedNotice(true);
           }}
         />
       ) : null}

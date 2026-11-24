@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { ImportsPage } from "./ImportsPage";
 
@@ -101,6 +107,7 @@ describe("ImportsPage", () => {
     mockApi(() => json({ import: importRecord, row_count: 40 }, 201));
     renderImports();
 
+    expect(await screen.findByText("Manual accounts")).toBeInTheDocument();
     const hint = await screen.findByText(/Drop a CSV or PDF file here/);
     const dropzone = hint.closest("label");
     expect(dropzone).not.toBeNull();
@@ -185,6 +192,48 @@ describe("ImportsPage", () => {
     expect(screen.getByLabelText("Account")).toHaveValue("1");
     expect(screen.getByLabelText("Start date")).toHaveValue("2026-10-01");
     expect(screen.getByLabelText("End date")).toHaveValue("2026-10-31");
+  });
+
+  it("creates a manual account and selects it for import", async () => {
+    const manual = {
+      ...account,
+      id: 9,
+      name: "Wallet",
+      type: "chequing",
+      format: "",
+    };
+    let created = false;
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/v1/accounts") && init?.method === "POST") {
+        created = true;
+        return json(manual, 201);
+      }
+      if (url.includes("/api/v1/accounts")) {
+        return json({ accounts: created ? [account, manual] : [account] });
+      }
+      if (url.includes("/api/v1/imports")) {
+        return json({ imports: [] });
+      }
+      return json({ error: { code: "not_found", message: "not found" } }, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderImports();
+
+    fireEvent.click(await screen.findByRole("button", { name: "New account" }));
+    expect(
+      await screen.findByRole("dialog", { name: "New account" }),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Account name"), {
+      target: { value: "Wallet" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Account")).toHaveValue("9"),
+    );
+    expect(screen.getByRole("option", { name: "Wallet" })).toBeInTheDocument();
   });
 
   it("hides a Plaid account", async () => {
