@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "budgeter-demo",
+  "compatibility_date": "2026-11-23",
+  "assets": {
+    "directory": "web/dist-demo",
+    "not_found_handling": "single-page-application"
+  }
+}
