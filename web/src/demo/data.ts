@@ -1,4 +1,11 @@
-import type { Account, Budget, Label, Transaction, User } from "../api/types";
+import type {
+  Account,
+  Budget,
+  Label,
+  LabelKind,
+  Transaction,
+  User,
+} from "../api/types";
 
 export interface DemoState {
   version: number;
@@ -9,9 +16,10 @@ export interface DemoState {
   transactions: Transaction[];
   nextTransactionId: number;
   nextLabelId: number;
+  nextAccountId: number;
 }
 
-export const DEMO_STATE_VERSION = 1;
+export const DEMO_STATE_VERSION = 2;
 
 interface TransactionSpec {
   account: number;
@@ -36,7 +44,7 @@ interface TransactionSpec {
 const ALEX_SPECS: TransactionSpec[] = [
   {
     account: 1,
-    label: null,
+    label: 13,
     payee: "Northwind Studio",
     memo: "Salary deposit",
     amount: 325000,
@@ -44,7 +52,7 @@ const ALEX_SPECS: TransactionSpec[] = [
   },
   {
     account: 1,
-    label: null,
+    label: 13,
     payee: "Northwind Studio",
     memo: "Salary deposit",
     amount: 325000,
@@ -295,18 +303,26 @@ const ALEX_SPECS: TransactionSpec[] = [
   },
   {
     account: 3,
-    label: null,
-    payee: "Interest",
+    label: 14,
+    payee: "Northwind Credit Union",
     memo: "Monthly interest",
     amount: 1280,
     day: 28,
+  },
+  {
+    account: 2,
+    label: 15,
+    payee: "Amazon.ca",
+    memo: "Return refund",
+    amount: 4599,
+    day: 22,
   },
 ];
 
 const SAM_SPECS: TransactionSpec[] = [
   {
     account: 4,
-    label: null,
+    label: 16,
     payee: "Riverbend Co.",
     memo: "Salary deposit",
     amount: 285000,
@@ -534,24 +550,29 @@ export function createDemoState(now: Date): DemoState {
     },
   ];
 
-  const labelNames: Array<[number, number, string]> = [
-    [1, 1, "Groceries"],
-    [2, 1, "Dining"],
-    [3, 1, "Transport"],
-    [4, 1, "Housing"],
-    [5, 1, "Utilities"],
-    [6, 1, "Shopping"],
-    [7, 1, "Health"],
-    [8, 1, "Entertainment"],
-    [9, 2, "Groceries"],
-    [10, 2, "Dining"],
-    [11, 2, "Housing"],
-    [12, 2, "Transport"],
+  const labelNames: Array<[number, number, string, LabelKind]> = [
+    [1, 1, "Groceries", "out"],
+    [2, 1, "Dining", "out"],
+    [3, 1, "Transport", "out"],
+    [4, 1, "Housing", "out"],
+    [5, 1, "Utilities", "out"],
+    [6, 1, "Shopping", "out"],
+    [7, 1, "Health", "out"],
+    [8, 1, "Entertainment", "out"],
+    [9, 2, "Groceries", "out"],
+    [10, 2, "Dining", "out"],
+    [11, 2, "Housing", "out"],
+    [12, 2, "Transport", "out"],
+    [13, 1, "Salary", "in"],
+    [14, 1, "Interest", "in"],
+    [15, 1, "Refunds", "in"],
+    [16, 2, "Salary", "in"],
   ];
-  const labels: Label[] = labelNames.map(([id, userId, name]) => ({
+  const labels: Label[] = labelNames.map(([id, userId, name, kind]) => ({
     id,
     user_id: userId,
     name,
+    kind,
     created_at: stamp,
   }));
   const nameById = new Map<number, string>(
@@ -647,6 +668,7 @@ export function createDemoState(now: Date): DemoState {
     budgets,
     transactions,
     nextTransactionId: id,
-    nextLabelId: 13,
+    nextLabelId: 17,
+    nextAccountId: 6,
   };
 }

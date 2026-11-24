@@ -1,11 +1,13 @@
 import type {
   Account,
   Budget,
+  CategoryIncome,
+  CategorySpend,
   Dashboard,
   Label,
+  LabelKind,
   LabelWithCount,
   MerchantSpend,
-  CategorySpend,
   Session,
   Transaction,
   TransactionPage,
@@ -13,7 +15,7 @@ import type {
 } from "../api/types";
 import { createDemoState, DEMO_STATE_VERSION, type DemoState } from "./data";
 
-const STORAGE_KEY = "budget-demo-state-v1";
+const STORAGE_KEY = "budget-demo-state-v2";
 const API_PREFIX = "/api/v1/";
 
 let state: DemoState | null = null;
@@ -115,6 +117,31 @@ function decorateBudget(data: DemoState, budget: Budget): Budget {
   return { ...budget, label_name: label?.name ?? "" };
 }
 
+function labelKindOf(
+  data: DemoState,
+  transaction: Transaction,
+): LabelKind | null {
+  if (transaction.label_id === null) {
+    return null;
+  }
+  return (
+    data.labels.find((label) => label.id === transaction.label_id)?.kind ??
+    "out"
+  );
+}
+
+// A labelled row follows its label kind. An unlabelled row follows the amount
+// sign. This matches the direction rule in the real transaction query.
+function isSpendRow(data: DemoState, transaction: Transaction): boolean {
+  const kind = labelKindOf(data, transaction);
+  return kind === "out" || (kind === null && transaction.amount_minor < 0);
+}
+
+function isIncomeRow(data: DemoState, transaction: Transaction): boolean {
+  const kind = labelKindOf(data, transaction);
+  return kind === "in" || (kind === null && transaction.amount_minor > 0);
+}
+
 function compareTransactions(
   sort: string,
 ): (a: Transaction, b: Transaction) => number {
@@ -137,6 +164,7 @@ function listTransactions(
   const userId = intParam(params.get("user_id"));
   const accountId = intParam(params.get("account_id"));
   const labelId = intParam(params.get("label_id"));
+  const direction = params.get("direction");
   const unlabeled = params.get("unlabeled") === "1";
   const from = params.get("from") ?? "";
   const to = params.get("to") ?? "";
@@ -160,6 +188,12 @@ function listTransactions(
   }
   if (labelId !== undefined) {
     rows = rows.filter((transaction) => transaction.label_id === labelId);
+  }
+  if (direction === "in") {
+    rows = rows.filter((transaction) => transaction.amount_minor > 0);
+  }
+  if (direction === "out") {
+    rows = rows.filter((transaction) => transaction.amount_minor < 0);
   }
   if (unlabeled) {
     rows = rows.filter((transaction) => transaction.label_id === null);
@@ -294,6 +328,7 @@ function buildDashboard(
     average_daily: Math.trunc(moneyOut / days),
     largest_expense: -smallest,
     categories: [],
+    income_categories: [],
     merchants: [],
     recent: [],
     total_budget_minor: 0,
@@ -312,20 +347,35 @@ function buildDashboard(
     number | null,
     { spend: number; count: number }
   >();
+  const incomeByLabel = new Map<
+    number | null,
+    { income: number; count: number }
+  >();
   for (const transaction of active) {
-    const entry = spendByLabel.get(transaction.label_id) ?? {
-      spend: 0,
-      count: 0,
-    };
-    entry.spend += -transaction.amount_minor;
-    entry.count += 1;
-    spendByLabel.set(transaction.label_id, entry);
+    if (isSpendRow(data, transaction)) {
+      const entry = spendByLabel.get(transaction.label_id) ?? {
+        spend: 0,
+        count: 0,
+      };
+      entry.spend += -transaction.amount_minor;
+      entry.count += 1;
+      spendByLabel.set(transaction.label_id, entry);
+    }
+    if (isIncomeRow(data, transaction)) {
+      const entry = incomeByLabel.get(transaction.label_id) ?? {
+        income: 0,
+        count: 0,
+      };
+      entry.income += transaction.amount_minor;
+      entry.count += 1;
+      incomeByLabel.set(transaction.label_id, entry);
+    }
   }
 
   const budgets = new Map<number, Budget>();
   for (const budget of data.budgets) {
     const label = data.labels.find((item) => item.id === budget.label_id);
-    if (label?.user_id === userId) {
+    if (label?.user_id === userId && label.kind === "out") {
       budgets.set(budget.label_id, budget);
     }
   }
@@ -413,6 +463,40 @@ function buildDashboard(
     dashboard.budget_pct = Math.max(0, Math.min(100, Math.trunc(rounded)));
   }
   dashboard.categories = categories;
+
+  const incomeCategories: CategoryIncome[] = [...incomeByLabel].map(
+    ([labelId, entry]) => {
+      const label =
+        labelId === null
+          ? null
+          : data.labels.find((item) => item.id === labelId);
+      return {
+        label_id: labelId,
+        label_name: label?.name ?? "Unlabeled",
+        income_minor: entry.income,
+        transaction_count: entry.count,
+        share_pct: 0,
+      };
+    },
+  );
+  incomeCategories.sort((a, b) =>
+    a.income_minor === b.income_minor
+      ? a.label_name.localeCompare(b.label_name)
+      : b.income_minor - a.income_minor,
+  );
+  const totalIncome = incomeCategories.reduce(
+    (sum, category) => sum + category.income_minor,
+    0,
+  );
+  for (const category of incomeCategories) {
+    if (totalIncome > 0 && category.income_minor > 0) {
+      category.share_pct = Math.trunc(
+        (category.income_minor * 100 + Math.trunc(totalIncome / 2)) /
+          totalIncome,
+      );
+    }
+  }
+  dashboard.income_categories = incomeCategories;
 
   const spendByPayee = new Map<string, { spend: number; count: number }>();
   for (const transaction of active) {
@@ -512,6 +596,48 @@ function route(
     );
     return json({ accounts });
   }
+  if (method === "POST" && path === "accounts") {
+    const userId =
+      intParam(
+        typeof body.user_id === "number" ? String(body.user_id) : null,
+      ) ?? 1;
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    const type = typeof body.type === "string" ? body.type : "";
+    const currency =
+      typeof body.currency === "string"
+        ? body.currency.trim().toUpperCase()
+        : "";
+    const format = typeof body.format === "string" ? body.format.trim() : "";
+    if (name === "" || name.length > 60) {
+      return fail("validation_error", "name is required", 400);
+    }
+    if (type !== "chequing" && type !== "savings" && type !== "credit_card") {
+      return fail(
+        "validation_error",
+        "type must be chequing, savings, or credit_card",
+        400,
+      );
+    }
+    if (!/^[A-Z]{3}$/.test(currency)) {
+      return fail("validation_error", "currency must be three letters", 400);
+    }
+    if (format !== "" && format !== "amex_ca" && format !== "wealthsimple_ca") {
+      return fail("validation_error", `unknown format ${format}`, 400);
+    }
+    const account: Account = {
+      id: data.nextAccountId,
+      user_id: userId,
+      name,
+      type: type as Account["type"],
+      currency,
+      format,
+      plaid_linked: false,
+      created_at: stamp(),
+    };
+    data.nextAccountId += 1;
+    data.accounts.push(account);
+    return json(account, 201);
+  }
   if (method === "GET" && path === "labels") {
     const userId = intParam(params.get("user_id")) ?? 1;
     return json({ labels: labelsWithCounts(data, userId) });
@@ -572,6 +698,16 @@ function route(
     if (name === "") {
       return fail("invalid_name", "Enter a label name.", 400);
     }
+    const rawKind = body.kind;
+    if (
+      rawKind !== undefined &&
+      rawKind !== null &&
+      rawKind !== "in" &&
+      rawKind !== "out"
+    ) {
+      return fail("validation_error", "kind must be out or in", 400);
+    }
+    const kind: LabelKind = rawKind === "in" ? "in" : "out";
     if (
       data.labels.some(
         (label) => label.user_id === userId && label.name === name,
@@ -587,6 +723,7 @@ function route(
       id: data.nextLabelId,
       user_id: userId,
       name,
+      kind,
       created_at: stamp(),
     };
     data.nextLabelId += 1;
@@ -644,6 +781,17 @@ function route(
       typeof body.amount_minor === "number" ? body.amount_minor : Number.NaN;
     if (labelId === undefined || !Number.isSafeInteger(amount) || amount < 0) {
       return fail("invalid_budget", "Enter a valid budget.", 400);
+    }
+    const label = data.labels.find((item) => item.id === labelId);
+    if (!label) {
+      return notFound();
+    }
+    if (label.kind !== "out") {
+      return fail(
+        "validation_error",
+        "label_id: budget needs a money out label",
+        400,
+      );
     }
     const existing = data.budgets.find((budget) => budget.label_id === labelId);
     if (existing) {

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -27,7 +27,14 @@ describe("demo app", () => {
   it("renders the dashboard from demo data", async () => {
     renderRoute("/u/1/dashboard");
     expect(await screen.findByText("Net spend by label")).toBeInTheDocument();
-    expect(screen.getByText("Money in")).toBeInTheDocument();
+    expect(screen.getAllByText("Money in").length).toBeGreaterThan(0);
+  });
+
+  it("switches the dashboard chart to money in", async () => {
+    renderRoute("/u/1/dashboard");
+    const tab = await screen.findByRole("tab", { name: "Money in" });
+    fireEvent.click(tab);
+    expect(await screen.findByText("Money in by label")).toBeInTheDocument();
   });
 
   it("renders the transaction list from demo data", async () => {

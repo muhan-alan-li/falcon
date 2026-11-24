@@ -1,6 +1,12 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Dashboard, Label, Session, TransactionPage } from "../api/types";
+import type {
+  Account,
+  Dashboard,
+  Label,
+  Session,
+  TransactionPage,
+} from "../api/types";
 import { installDemoTransport, resetDemoState } from "./transport";
 
 async function api<T>(path: string): Promise<T> {
@@ -29,7 +35,7 @@ describe("demo transport", () => {
     expect(session.plaid_enabled).toBe(false);
   });
 
-  it("serves transactions and a dashboard with budgets", async () => {
+  it("serves a dashboard with spending, income, and budgets", async () => {
     const page = await api<TransactionPage>("/transactions?user_id=1&limit=0");
     expect(page.total_count).toBeGreaterThan(50);
     expect(page.transactions.some((item) => !item.reviewed)).toBe(true);
@@ -37,8 +43,29 @@ describe("demo transport", () => {
     const dashboard = await api<Dashboard>("/dashboard?user_id=1");
     expect(dashboard.transaction_count).toBeGreaterThan(0);
     expect(dashboard.money_out).toBeGreaterThan(0);
+    expect(dashboard.money_in).toBeGreaterThan(0);
     expect(dashboard.categories.length).toBeGreaterThan(0);
+    expect(dashboard.income_categories.length).toBeGreaterThan(0);
+    expect(dashboard.income_categories[0]?.label_name).toBe("Salary");
     expect(dashboard.budget_count).toBeGreaterThan(0);
+  });
+
+  it("filters transactions by money direction", async () => {
+    const income = await api<TransactionPage>(
+      "/transactions?user_id=1&direction=in&limit=0",
+    );
+    expect(income.total_count).toBeGreaterThan(0);
+    expect(income.transactions.every((item) => item.amount_minor > 0)).toBe(
+      true,
+    );
+
+    const spending = await api<TransactionPage>(
+      "/transactions?user_id=1&direction=out&limit=0",
+    );
+    expect(spending.total_count).toBeGreaterThan(0);
+    expect(spending.transactions.every((item) => item.amount_minor < 0)).toBe(
+      true,
+    );
   });
 
   it("supports review, labels, and budgets", async () => {
@@ -68,12 +95,49 @@ describe("demo transport", () => {
     });
     const label = (await created.json()) as Label;
     expect(label.id).toBeGreaterThan(0);
+    expect(label.kind).toBe("out");
 
     const budget = await fetch(`/api/v1/budgets/${label.id}`, {
       method: "PUT",
       body: JSON.stringify({ amount_minor: 5000 }),
     });
     expect(budget.status).toBe(200);
+  });
+
+  it("keeps budgets on money out labels", async () => {
+    const created = await fetch("/api/v1/labels", {
+      method: "POST",
+      body: JSON.stringify({ name: "Bonus", user_id: 1, kind: "in" }),
+    });
+    expect(created.status).toBe(201);
+    const label = (await created.json()) as Label;
+    expect(label.kind).toBe("in");
+
+    const budget = await fetch(`/api/v1/budgets/${label.id}`, {
+      method: "PUT",
+      body: JSON.stringify({ amount_minor: 5000 }),
+    });
+    expect(budget.status).toBe(400);
+  });
+
+  it("creates a manual account", async () => {
+    const created = await fetch("/api/v1/accounts", {
+      method: "POST",
+      body: JSON.stringify({
+        user_id: 1,
+        name: "Cash Wallet",
+        type: "chequing",
+        currency: "cad",
+        format: "",
+      }),
+    });
+    expect(created.status).toBe(201);
+    const account = (await created.json()) as Account;
+    expect(account.currency).toBe("CAD");
+    expect(account.plaid_linked).toBe(false);
+
+    const list = await api<{ accounts: Account[] }>("/accounts?user_id=1");
+    expect(list.accounts.some((item) => item.id === account.id)).toBe(true);
   });
 
   it("resets the demo state", async () => {
