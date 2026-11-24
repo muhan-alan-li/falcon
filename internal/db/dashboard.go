@@ -92,11 +92,12 @@ func (s *Store) Dashboard(
 	days := end.AddDate(0, 0, -1).Day()
 
 	d := domain.Dashboard{
-		Month:      month,
-		Days:       days,
-		Categories: []domain.CategorySpend{},
-		Merchants:  []domain.MerchantSpend{},
-		Recent:     []domain.Transaction{},
+		Month:            month,
+		Days:             days,
+		Categories:       []domain.CategorySpend{},
+		IncomeCategories: []domain.CategoryIncome{},
+		Merchants:        []domain.MerchantSpend{},
+		Recent:           []domain.Transaction{},
 	}
 
 	accountFilter := " AND account_id IN (SELECT id FROM accounts WHERE user_id = ?)"
@@ -143,6 +144,7 @@ func (s *Store) Dashboard(
 		FROM transactions t
 		LEFT JOIN labels l ON l.id = t.label_id
 		WHERE t.deleted_at IS NULL AND t.excluded = 0 AND t.needs_review = 0
+			AND (l.kind = 'out' OR (t.label_id IS NULL AND t.amount_minor < 0))
 			AND t.posted_on >= ? AND t.posted_on < ?`+accountFilter+`
 		GROUP BY t.label_id
 		ORDER BY SUM(-t.amount_minor) DESC, 2 ASC`, args...)
@@ -170,12 +172,70 @@ func (s *Store) Dashboard(
 	}
 	rows.Close()
 
+	type incomeRow struct {
+		labelID *int64
+		name    string
+		income  int64
+		count   int
+	}
+	incomeRows := []incomeRow{}
+	rows, err = s.DB.QueryContext(ctx, `
+		SELECT t.label_id, COALESCE(l.name, 'Unlabeled'),
+			COALESCE(SUM(t.amount_minor), 0), COUNT(*)
+		FROM transactions t
+		LEFT JOIN labels l ON l.id = t.label_id
+		WHERE t.deleted_at IS NULL AND t.excluded = 0 AND t.needs_review = 0
+			AND (l.kind = 'in' OR (t.label_id IS NULL AND t.amount_minor > 0))
+			AND t.posted_on >= ? AND t.posted_on < ?`+accountFilter+`
+		GROUP BY t.label_id
+		ORDER BY SUM(t.amount_minor) DESC, 2 ASC`, args...)
+	if err != nil {
+		return domain.Dashboard{}, mapErr(err)
+	}
+	for rows.Next() {
+		var (
+			labelID sql.NullInt64
+			row     incomeRow
+		)
+		if err := rows.Scan(&labelID, &row.name, &row.income, &row.count); err != nil {
+			rows.Close()
+			return domain.Dashboard{}, mapErr(err)
+		}
+		if labelID.Valid {
+			id := labelID.Int64
+			row.labelID = &id
+		}
+		incomeRows = append(incomeRows, row)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return domain.Dashboard{}, mapErr(err)
+	}
+	rows.Close()
+
+	var totalIncome int64
+	for _, row := range incomeRows {
+		totalIncome += row.income
+	}
+	for _, row := range incomeRows {
+		c := domain.CategoryIncome{
+			LabelID:          row.labelID,
+			LabelName:        row.name,
+			IncomeMinor:      row.income,
+			TransactionCount: row.count,
+		}
+		if totalIncome > 0 {
+			c.SharePct = int((row.income*100 + totalIncome/2) / totalIncome)
+		}
+		d.IncomeCategories = append(d.IncomeCategories, c)
+	}
+
 	budgets := map[int64]domain.Budget{}
 	rows, err = s.DB.QueryContext(ctx, `
 		SELECT b.label_id, l.name, b.amount_minor
 		FROM budgets b
 		JOIN labels l ON l.id = b.label_id
-		WHERE l.user_id = ?`, userID)
+		WHERE l.user_id = ? AND l.kind = 'out'`, userID)
 	if err != nil {
 		return domain.Dashboard{}, mapErr(err)
 	}

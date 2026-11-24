@@ -429,6 +429,12 @@ func buildWhere(f domain.TransactionFilter) (string, []any) {
 		clauses = append(clauses, "t.label_id = ?")
 		args = append(args, *f.LabelID)
 	}
+	switch f.Direction {
+	case domain.LabelKindIn:
+		clauses = append(clauses, "t.amount_minor > 0")
+	case domain.LabelKindOut:
+		clauses = append(clauses, "t.amount_minor < 0")
+	}
 	if f.Unlabeled {
 		clauses = append(clauses, "t.label_id IS NULL")
 	}

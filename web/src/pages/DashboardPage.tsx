@@ -2,11 +2,9 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { ApiError, api } from "../api/client";
-import type { CategorySpend } from "../api/types";
-import { CategoryBreakdown } from "../components/CategoryBreakdown";
+import { DashboardChartCarousel } from "../components/DashboardChartCarousel";
 import { Notice } from "../components/Notice";
 import { PageHead } from "../components/PageHead";
-import { PieChart, categoryKey } from "../components/PieChart";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useQuery } from "../hooks/useQuery";
 import { useSession } from "../hooks/useSession";
@@ -95,6 +93,7 @@ export function DashboardPage() {
           month: "",
           hasData: false,
           spends: new Map<number | null, number>(),
+          incomes: new Map<number | null, number>(),
         };
       }
       const result = await api.dashboard(
@@ -112,16 +111,23 @@ export function DashboardPage() {
             category.spend_minor,
           ]),
         ),
+        incomes: new Map<number | null, number>(
+          result.income_categories.map((category): [number | null, number] => [
+            category.label_id,
+            category.income_minor,
+          ]),
+        ),
       };
     },
     [compareMonth, userId, accountId],
   );
-  const previousSpend =
-    previous.data &&
-    previous.data.hasData &&
-    previous.data.month === compareMonth
-      ? previous.data.spends
-      : null;
+  const previousData = previous.data;
+  const previousReady =
+    previousData !== null &&
+    previousData.hasData &&
+    previousData.month === compareMonth;
+  const previousSpend = previousReady ? previousData.spends : null;
+  const previousIncome = previousReady ? previousData.incomes : null;
 
   useEffect(() => {
     const next = new URLSearchParams(searchParams);
@@ -165,12 +171,6 @@ export function DashboardPage() {
     setSearchParams(next, { replace: true });
   }
 
-  const [selected, setSelected] = useState<CategorySpend | null>(null);
-
-  useEffect(() => {
-    setSelected(null);
-  }, [shownMonth, accountId, userId]);
-
   useEffect(() => {
     const list = accounts.data;
     if (!list || accountId === undefined) {
@@ -189,14 +189,6 @@ export function DashboardPage() {
   }
 
   const d = data;
-
-  function toggleSelected(category: CategorySpend): void {
-    setSelected((current) =>
-      current && categoryKey(current) === categoryKey(category)
-        ? null
-        : category,
-    );
-  }
 
   const plaidList = plaidItems.data ?? [];
   const importList = imports.data ?? [];
@@ -314,39 +306,21 @@ export function DashboardPage() {
             </div>
 
             <section className="dashboard-section dashboard-main">
-              <div className="panel-head">
-                <h2 className="section-title">Net spend by label</h2>
-              </div>
-              {d.categories.length > 0 ? (
-                <>
-                  <PieChart
-                    categories={d.categories}
-                    selectedKey={selected ? categoryKey(selected) : null}
-                    onSelect={toggleSelected}
-                    previousSpend={previousSpend}
-                    previousMonthName={
-                      compareMonth === "" ? "" : formatMonthShort(compareMonth)
-                    }
-                    budgetCount={d.budget_count}
-                    budgetedSpendMinor={d.budgeted_spend_minor}
-                    totalBudgetMinor={d.total_budget_minor}
-                  />
-                  {selected ? (
-                    <CategoryBreakdown
-                      category={selected}
-                      month={shownMonth}
-                      userId={userId}
-                      accountId={accountId}
-                      onClose={() => setSelected(null)}
-                    />
-                  ) : null}
-                </>
-              ) : (
-                <div className="empty">
-                  <div className="empty-title">No transactions</div>
-                  No transactions in this month.
-                </div>
-              )}
+              <DashboardChartCarousel
+                categories={d.categories}
+                incomeCategories={d.income_categories}
+                previousSpend={previousSpend}
+                previousIncome={previousIncome}
+                previousMonthName={
+                  compareMonth === "" ? "" : formatMonthShort(compareMonth)
+                }
+                budgetCount={d.budget_count}
+                budgetedSpendMinor={d.budgeted_spend_minor}
+                totalBudgetMinor={d.total_budget_minor}
+                month={shownMonth}
+                userId={userId}
+                accountId={accountId}
+              />
             </section>
           </>
         ) : null}

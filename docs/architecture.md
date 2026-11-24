@@ -83,7 +83,8 @@ later files for the columns.
 
 Rules:
 
-- An account and a label belong to one user. A budget belongs to one label. A
+- An account and a label belong to one user. A label has a kind: `out` for money
+  out or `in` for money in. A budget belongs to one money out label. A
   transaction inherits the user of its account.
 - An account name and a label name are unique for one user.
 - An import is unique per account and file hash. Two accounts can import the
@@ -110,6 +111,9 @@ Rules:
   spend. The app does not roll unused budget forward.
 - The dashboard shows the latest month with included rows. The user can select a
   month and filter by account. A single account hides the budget comparison.
+- The chart area has two pages. Money out shows spend by label with budgets.
+  Money in shows income by label. The pages use labels of the matching kind.
+  Unlabeled rows split by the sign of the amount.
 - The dashboard shows money in, money out, net, daily average, row count, charge
   count, net spend by label with the budget and the remaining or over amount,
   the budget total, spend in labels without a budget, the count over budget, and

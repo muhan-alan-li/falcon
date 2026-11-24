@@ -64,6 +64,22 @@ const dashboard = {
       share_pct: 29,
     },
   ],
+  income_categories: [
+    {
+      label_id: 4,
+      label_name: "Salary",
+      income_minor: 90000,
+      transaction_count: 2,
+      share_pct: 91,
+    },
+    {
+      label_id: null,
+      label_name: "Unlabeled",
+      income_minor: 8501,
+      transaction_count: 1,
+      share_pct: 9,
+    },
+  ],
   merchants: [
     { payee: "Corner Store", spend_minor: 11088, transaction_count: 2 },
   ],
@@ -263,6 +279,90 @@ describe("DashboardPage", () => {
     expect(dashboardCalls.some((url) => url.includes("account_id=1"))).toBe(
       true,
     );
+  });
+
+  it("shows the money in page and its filtered breakdown", async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/accounts")) {
+        return json({ accounts });
+      }
+      if (url.includes("/api/v1/dashboard/months")) {
+        return json({ months: ["2026-10", "2026-09"] });
+      }
+      if (url.includes("/api/v1/dashboard")) {
+        return json(dashboard);
+      }
+      if (url.includes("/api/v1/plaid/items")) {
+        return json({ items: [] });
+      }
+      if (url.includes("/api/v1/imports")) {
+        return json({ imports: [] });
+      }
+      if (url.includes("/api/v1/transactions")) {
+        return json({
+          transactions: [],
+          total_count: 0,
+          included_count: 0,
+          total_minor: 0,
+          limit: 200,
+          offset: 0,
+        });
+      }
+      return json({ error: { code: "not_found", message: "not found" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderDashboard("/u/1/dashboard?month=2026-10");
+
+    expect(await screen.findByText("Groceries")).toBeInTheDocument();
+    expect(screen.queryByText("Salary")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Money in" }));
+
+    expect(await screen.findByText("Money in by label")).toBeInTheDocument();
+    expect(screen.getByText("Salary")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Salary"));
+
+    expect(
+      await screen.findByRole("region", { name: "Salary breakdown" }),
+    ).toBeInTheDocument();
+    const transactionCall = fetchMock.mock.calls
+      .map((call) => String(call[0]))
+      .find((url) => url.includes("/api/v1/transactions"));
+    expect(transactionCall).toContain("direction=in");
+    expect(transactionCall).toContain("label_id=4");
+  });
+
+  it("moves between chart pages with the arrows", async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/accounts")) {
+        return json({ accounts });
+      }
+      if (url.includes("/api/v1/dashboard/months")) {
+        return json({ months: ["2026-10"] });
+      }
+      if (url.includes("/api/v1/dashboard")) {
+        return json(dashboard);
+      }
+      if (url.includes("/api/v1/plaid/items")) {
+        return json({ items: [] });
+      }
+      if (url.includes("/api/v1/imports")) {
+        return json({ imports: [] });
+      }
+      return json({ error: { code: "not_found", message: "not found" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderDashboard("/u/1/dashboard?month=2026-10");
+
+    expect(await screen.findByText("Net spend by label")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(await screen.findByText("Money in by label")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    expect(await screen.findByText("Net spend by label")).toBeInTheDocument();
   });
 
   it("requests a new month when the month changes", async () => {

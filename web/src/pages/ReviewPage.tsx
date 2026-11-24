@@ -59,16 +59,21 @@ export function ReviewPage() {
     setLeaving(false);
   }, [current]);
 
-  const labelOptions = useMemo(() => labels.data ?? [], [labels.data]);
+  const labelOptions = useMemo(() => {
+    const kind = current && current.amount_minor > 0 ? "in" : "out";
+    return (labels.data ?? []).filter(
+      (label) => (label.kind ?? "out") === kind,
+    );
+  }, [labels.data, current]);
 
   useEffect(() => {
-    if (!labels.data || labelId === "") {
+    if (labelId === "") {
       return;
     }
-    if (!labels.data.some((label) => String(label.id) === labelId)) {
+    if (!labelOptions.some((label) => String(label.id) === labelId)) {
       setLabelId("");
     }
-  }, [labelId, labels.data]);
+  }, [labelId, labelOptions]);
 
   function advance(updater: (existing: Transaction[]) => Transaction[]) {
     setLeaving(true);

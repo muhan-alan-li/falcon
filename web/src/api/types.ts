@@ -19,10 +19,13 @@ export interface Format {
   label: string;
 }
 
+export type LabelKind = "out" | "in";
+
 export interface Label {
   id: number;
   user_id: number;
   name: string;
+  kind: LabelKind;
   created_at: string;
 }
 
@@ -91,6 +94,7 @@ export interface TransactionQuery {
   user_id?: number;
   account_id?: number;
   label_id?: number;
+  direction?: LabelKind;
   unlabeled?: boolean;
   from?: string;
   to?: string;
@@ -140,6 +144,14 @@ export interface CategorySpend {
   share_pct: number;
 }
 
+export interface CategoryIncome {
+  label_id: number | null;
+  label_name: string;
+  income_minor: number;
+  transaction_count: number;
+  share_pct: number;
+}
+
 export interface MerchantSpend {
   payee: string;
   spend_minor: number;
@@ -157,6 +169,7 @@ export interface Dashboard {
   average_daily: number;
   largest_expense: number;
   categories: CategorySpend[];
+  income_categories: CategoryIncome[];
   merchants: MerchantSpend[];
   recent: Transaction[];
   total_budget_minor: number;

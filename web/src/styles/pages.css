@@ -232,6 +232,94 @@
   margin-top: 14px;
 }
 
+.chart-carousel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.chart-carousel-tabs,
+.chart-carousel-nav,
+.label-kind-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.carousel-tab,
+.kind-tab {
+  padding: 7px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.carousel-tab:hover,
+.kind-tab:hover {
+  background: var(--surface-2);
+}
+
+.carousel-tab.is-active,
+.kind-tab.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.carousel-arrow {
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.carousel-arrow:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.carousel-arrow:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.chart-carousel-body {
+  animation: chart-page-in 180ms ease-out;
+}
+
+@keyframes chart-page-in {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.chart-carousel-title {
+  margin: 0 0 10px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.label-kind-switch {
+  margin-bottom: 10px;
+}
+
 .dashboard-frame .panel-head {
   margin-bottom: 10px;
 }

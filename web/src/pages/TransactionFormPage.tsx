@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { apiErrorMessage } from "../api/client";
@@ -122,6 +122,26 @@ export function TransactionForm({
       : "",
   );
   const [excluded, setExcluded] = useState(transaction?.excluded ?? false);
+  const parsedAmount = parseMoneyInput(amount);
+  const direction = parsedAmount.ok
+    ? parsedAmount.minor < 0
+      ? "out"
+      : "in"
+    : null;
+  const labelOptions =
+    direction === null
+      ? labels
+      : labels.filter((label) => (label.kind ?? "out") === direction);
+
+  useEffect(() => {
+    if (
+      labelId !== "" &&
+      !labelOptions.some((label) => String(label.id) === labelId)
+    ) {
+      setLabelId("");
+    }
+  }, [labelId, labelOptions]);
+
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const isPlaid = transaction?.source === "plaid";
@@ -282,7 +302,7 @@ export function TransactionForm({
               className="select"
             >
               <option value="">No label</option>
-              {labels.map((label) => (
+              {labelOptions.map((label) => (
                 <option key={label.id} value={label.id}>
                   {label.name}
                 </option>

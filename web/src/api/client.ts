@@ -7,6 +7,7 @@ import type {
   Format,
   ImportRecord,
   Label,
+  LabelKind,
   LabelWithCount,
   PlaidExchangeResponse,
   PlaidItemView,
@@ -105,6 +106,7 @@ function transactionQuery(query: TransactionQuery): string {
     user_id: query.user_id,
     account_id: query.account_id,
     label_id: query.label_id,
+    direction: query.direction,
     unlabeled: query.unlabeled ? "1" : undefined,
     from: query.from,
     to: query.to,
@@ -163,10 +165,10 @@ export const api = {
     ).then((body) => body.labels);
   },
 
-  createLabel(name: string, userId: number): Promise<Label> {
+  createLabel(name: string, userId: number, kind?: LabelKind): Promise<Label> {
     return request<Label>("/labels", {
       method: "POST",
-      body: JSON.stringify({ name, user_id: userId }),
+      body: JSON.stringify({ name, user_id: userId, kind }),
     });
   },
 

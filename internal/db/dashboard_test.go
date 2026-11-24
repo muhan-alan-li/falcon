@@ -3,6 +3,7 @@ package db_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/muhan-alan-li/falcon/internal/domain"
@@ -176,6 +177,102 @@ func TestDashboardBuildsSummaryCategoriesAndBudgets(t *testing.T) {
 	}
 	if d2.BudgetPct != 0 || d2.BudgetedSpendMinor != -500 {
 		t.Fatalf("unexpected refund-only budget data: %+v", d2)
+	}
+}
+
+func TestDashboardSeparatesIncomeAndSpendLabels(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	acct := mustAccount(t, st, "Chequing")
+	userID := testUserID(t, st)
+	food, err := st.CreateLabel(ctx, userID, "Food")
+	if err != nil {
+		t.Fatal(err)
+	}
+	salary, err := st.CreateLabelWithKind(ctx, userID, "Salary", domain.LabelKindIn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if food.Kind != domain.LabelKindOut || salary.Kind != domain.LabelKindIn {
+		t.Fatalf("unexpected label kinds: %+v %+v", food, salary)
+	}
+	rows := []struct {
+		amount int64
+		label  *int64
+	}{
+		{-1000, &food.ID},
+		{5000, &salary.ID},
+		{2000, nil},
+	}
+	for i, row := range rows {
+		if _, err := st.CreateTransaction(ctx, domain.Transaction{
+			AccountID:   acct.ID,
+			PostedOn:    fmt.Sprintf("2026-10-%02d", i+1),
+			AmountMinor: row.amount,
+			Payee:       "Row",
+			LabelID:     row.label,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d, err := st.Dashboard(ctx, userID, "2026-10", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Categories) != 1 || d.Categories[0].LabelName != "Food" ||
+		d.Categories[0].SpendMinor != 1000 {
+		t.Fatalf("unexpected spend categories: %+v", d.Categories)
+	}
+	if len(d.IncomeCategories) != 2 {
+		t.Fatalf("want 2 income categories, got %+v", d.IncomeCategories)
+	}
+	if d.IncomeCategories[0].LabelName != "Salary" ||
+		d.IncomeCategories[0].IncomeMinor != 5000 ||
+		d.IncomeCategories[0].SharePct != 71 {
+		t.Fatalf("unexpected salary income: %+v", d.IncomeCategories[0])
+	}
+	if d.IncomeCategories[1].LabelName != "Unlabeled" ||
+		d.IncomeCategories[1].IncomeMinor != 2000 ||
+		d.IncomeCategories[1].LabelID != nil {
+		t.Fatalf("unexpected unlabeled income: %+v", d.IncomeCategories[1])
+	}
+	if _, err := st.SetBudget(ctx, salary.ID, 1000); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("want validation error for income budget, got %v", err)
+	}
+}
+
+func TestDirectionFilterSelectsMoneyInAndOut(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	acct := mustAccount(t, st, "Chequing")
+	userID := testUserID(t, st)
+	for i, amount := range []int64{500, -300, 200} {
+		if _, err := st.CreateTransaction(ctx, domain.Transaction{
+			AccountID:   acct.ID,
+			PostedOn:    fmt.Sprintf("2026-10-%02d", i+1),
+			AmountMinor: amount,
+			Payee:       "Row",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	in, err := st.ListTransactions(ctx, domain.TransactionFilter{
+		UserID: userID, Direction: domain.LabelKindIn,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.TotalCount != 2 || in.TotalMinor != 700 {
+		t.Fatalf("unexpected money in page: %+v", in)
+	}
+	out, err := st.ListTransactions(ctx, domain.TransactionFilter{
+		UserID: userID, Direction: domain.LabelKindOut,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.TotalCount != 1 || out.TotalMinor != -300 {
+		t.Fatalf("unexpected money out page: %+v", out)
 	}
 }
 

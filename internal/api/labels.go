@@ -2,11 +2,14 @@ package api
 
 import (
 	"net/http"
+
+	"github.com/muhan-alan-li/falcon/internal/domain"
 )
 
 type labelRequest struct {
-	UserID int64  `json:"user_id"`
-	Name   string `json:"name"`
+	UserID int64            `json:"user_id"`
+	Name   string           `json:"name"`
+	Kind   domain.LabelKind `json:"kind"`
 }
 
 func (a *api) listLabels(w http.ResponseWriter, r *http.Request) {
@@ -32,7 +35,7 @@ func (a *api) createLabel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	label, err := a.st.CreateLabel(r.Context(), userID, req.Name)
+	label, err := a.st.CreateLabelWithKind(r.Context(), userID, req.Name, req.Kind)
 	if err != nil {
 		writeError(w, err)
 		return

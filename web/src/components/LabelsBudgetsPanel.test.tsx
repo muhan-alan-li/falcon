@@ -139,7 +139,7 @@ describe("LabelsBudgetsPanel", () => {
         "/api/v1/labels",
         expect.objectContaining({
           method: "POST",
-          body: JSON.stringify({ name: "Travel", user_id: 1 }),
+          body: JSON.stringify({ name: "Travel", user_id: 1, kind: "out" }),
         }),
       );
     });
@@ -203,6 +203,56 @@ describe("LabelsBudgetsPanel", () => {
         expect.objectContaining({
           method: "PATCH",
           body: JSON.stringify({ name: "Groceries" }),
+        }),
+      );
+    });
+  });
+
+  it("creates a money in label without a budget field", async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/v1/labels") && init?.method === "POST") {
+        return json({
+          id: 2,
+          user_id: 1,
+          name: "Salary",
+          kind: "in",
+          created_at: "2026-11-12T20:00:00Z",
+        });
+      }
+      if (url.includes("/api/v1/labels")) {
+        return json({
+          labels: [label, { ...label, id: 2, name: "Salary", kind: "in" }],
+        });
+      }
+      if (url.includes("/api/v1/budgets")) {
+        return json({ budgets: [budget] });
+      }
+      return json({ error: { code: "not_found", message: "not found" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<LabelsBudgetsPanel userId={1} />);
+    fireEvent.click(screen.getByText("Labels and budgets"));
+    fireEvent.click(screen.getByRole("tab", { name: "Money in labels" }));
+
+    expect(await screen.findByDisplayValue("Salary")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("Food")).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("Monthly budget for Salary"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add new label" }));
+    const input = await screen.findByLabelText("New label name");
+    fireEvent.change(input, { target: { value: "Bonus" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/v1/labels",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ name: "Bonus", user_id: 1, kind: "in" }),
         }),
       );
     });

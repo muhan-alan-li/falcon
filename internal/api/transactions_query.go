@@ -32,6 +32,13 @@ func parseTransactionFilter(r *http.Request) (domain.TransactionFilter, error) {
 		}
 		f.LabelID = &id
 	}
+	if v := q.Get("direction"); v != "" {
+		kind := domain.LabelKind(strings.ToLower(strings.TrimSpace(v)))
+		if !kind.Valid() {
+			return f, domain.Invalid("direction", "direction must be in or out")
+		}
+		f.Direction = kind
+	}
 	if q.Get("unlabeled") == "1" {
 		f.Unlabeled = true
 	}

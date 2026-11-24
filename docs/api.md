@@ -31,6 +31,7 @@ records the parts that the code does not say by itself.
 | `user_id` | integer | Optional. Default is the caller. Any user is readable. |
 | `account_id` | integer | Optional. |
 | `label_id` | integer | Optional. |
+| `direction` | `in` / `out` | Optional. Select money in or money out rows. |
 | `unlabeled` | `1` | Optional. Select rows with no label. |
 | `from` / `to` | date | Optional. Inclusive. |
 | `q` | text | Optional. Match payee or memo. |
@@ -56,7 +57,8 @@ The list response has `transactions`, `total_count`, `included_count`,
 | `account_id` | Optional. An account of another user returns HTTP 404. |
 
 The response has money totals, counts, label budgets, top merchants, and recent
-rows. A `needs_review` row does not enter a total. `includes_pending` shows
+rows. `categories` holds money out by label. `income_categories` holds money in
+by label. A `needs_review` row does not enter a total. `includes_pending` shows
 whether pending rows are in the total.
 
 `GET /api/v1/dashboard/months` returns `{"months":["YYYY-MM", ...]}`. The list

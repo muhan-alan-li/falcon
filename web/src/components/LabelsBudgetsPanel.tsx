@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, apiErrorMessage } from "../api/client";
-import type { LabelWithCount } from "../api/types";
+import type { LabelKind, LabelWithCount } from "../api/types";
 import { Notice } from "./Notice";
 import { useQuery } from "../hooks/useQuery";
 import { formatMinor, parseMoneyInput } from "../lib/money";
@@ -21,6 +21,7 @@ interface LabelRowState {
   id: number | null;
   name: string;
   budget: string;
+  kind: LabelKind;
 }
 
 export function LabelsBudgetsPanel({
@@ -43,6 +44,7 @@ export function LabelsBudgetsPanel({
     [userId],
   );
 
+  const [kind, setKind] = useState<LabelKind>("out");
   const [rows, setRows] = useState<LabelRowState[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
   const [formSaved, setFormSaved] = useState(false);
@@ -54,20 +56,23 @@ export function LabelsBudgetsPanel({
     if (!data) {
       return;
     }
-    const existing = data.labels.map((label) => {
-      const amount = data.budgets.get(label.id);
-      return {
-        key: String(label.id),
-        id: label.id,
-        name: label.name,
-        budget: amount === undefined ? "" : formatMinor(amount),
-      };
-    });
+    const existing = data.labels
+      .filter((label) => (label.kind ?? "out") === kind)
+      .map((label) => {
+        const amount = data.budgets.get(label.id);
+        return {
+          key: String(label.id),
+          id: label.id,
+          name: label.name,
+          budget: amount === undefined ? "" : formatMinor(amount),
+          kind: label.kind ?? "out",
+        };
+      });
     setRows((current) => [
       ...existing,
-      ...current.filter((row) => row.id === null),
+      ...current.filter((row) => row.id === null && row.kind === kind),
     ]);
-  }, [labelData.data]);
+  }, [labelData.data, kind]);
 
   function changed() {
     labelData.reload();
@@ -78,7 +83,7 @@ export function LabelsBudgetsPanel({
     newKey.current += 1;
     setRows((current) => [
       ...current,
-      { key: `new-${newKey.current}`, id: null, name: "", budget: "" },
+      { key: `new-${newKey.current}`, id: null, name: "", budget: "", kind },
     ]);
   }
 
@@ -118,18 +123,20 @@ export function LabelsBudgetsPanel({
         return;
       }
       let amount: number | null = null;
-      const raw = row.budget.trim();
-      if (raw !== "") {
-        const parsed = parseMoneyInput(raw);
-        if (!parsed.ok) {
-          setFormError(`${name}: ${parsed.error}`);
-          return;
+      if (kind === "out") {
+        const raw = row.budget.trim();
+        if (raw !== "") {
+          const parsed = parseMoneyInput(raw);
+          if (!parsed.ok) {
+            setFormError(`${name}: ${parsed.error}`);
+            return;
+          }
+          if (parsed.minor < 0) {
+            setFormError(`${name}: amount must not be negative`);
+            return;
+          }
+          amount = parsed.minor;
         }
-        if (parsed.minor < 0) {
-          setFormError(`${name}: amount must not be negative`);
-          return;
-        }
-        amount = parsed.minor;
       }
       items.push({ id: row.id, name, amount });
     }
@@ -140,7 +147,7 @@ export function LabelsBudgetsPanel({
         items.map(async (item) => {
           let id = item.id;
           if (id === null) {
-            const created = await api.createLabel(item.name, userId);
+            const created = await api.createLabel(item.name, userId, kind);
             id = created.id;
           } else if (originals.get(id) !== item.name) {
             await api.renameLabel(id, item.name);
@@ -207,16 +214,42 @@ export function LabelsBudgetsPanel({
         {labelData.error ? <Notice>{labelData.error}</Notice> : null}
 
         {readOnly ? null : <form id="labels-form" onSubmit={saveTable} />}
+        <div
+          className="label-kind-switch"
+          role="tablist"
+          aria-label="Label direction"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={kind === "out"}
+            className={kind === "out" ? "kind-tab is-active" : "kind-tab"}
+            onClick={() => setKind("out")}
+          >
+            Money out labels
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={kind === "in"}
+            className={kind === "in" ? "kind-tab is-active" : "kind-tab"}
+            onClick={() => setKind("in")}
+          >
+            Money in labels
+          </button>
+        </div>
         <div className="table-card">
           <div className="table-wrap">
             <table className="data-table data-table-compact label-table">
               <thead>
                 <tr>
                   <th>Label</th>
-                  <th>
-                    <span className="th-long">Monthly budget</span>
-                    <span className="th-short">Budget</span>
-                  </th>
+                  {kind === "out" ? (
+                    <th>
+                      <span className="th-long">Monthly budget</span>
+                      <span className="th-short">Budget</span>
+                    </th>
+                  ) : null}
                   {readOnly ? null : (
                     <th className="cell-actions">
                       <span className="sr-only">Actions</span>
@@ -227,7 +260,18 @@ export function LabelsBudgetsPanel({
               <tbody>
                 {labelData.loading && !labelData.data ? (
                   <tr>
-                    <td colSpan={readOnly ? 2 : 3} className="empty">
+                    <td
+                      colSpan={
+                        readOnly
+                          ? kind === "out"
+                            ? 2
+                            : 1
+                          : kind === "out"
+                            ? 3
+                            : 2
+                      }
+                      className="empty"
+                    >
                       Loading labels…
                     </td>
                   </tr>
@@ -244,6 +288,7 @@ export function LabelsBudgetsPanel({
                       }
                       onDelete={() => removeRow(row.key, row.id)}
                       readOnly={readOnly}
+                      showBudget={kind === "out"}
                     />
                   ))
                 )}
@@ -282,6 +327,7 @@ interface LabelRowProps {
   onBudgetChange: (value: string) => void;
   onDelete: () => void;
   readOnly: boolean;
+  showBudget: boolean;
 }
 
 function LabelRow({
@@ -290,12 +336,15 @@ function LabelRow({
   onBudgetChange,
   onDelete,
   readOnly,
+  showBudget,
 }: LabelRowProps) {
   if (readOnly) {
     return (
       <tr>
         <td>{row.name}</td>
-        <td>{row.budget === "" ? "No budget" : row.budget}</td>
+        {showBudget ? (
+          <td>{row.budget === "" ? "No budget" : row.budget}</td>
+        ) : null}
         <td className="cell-actions" />
       </tr>
     );
@@ -318,22 +367,24 @@ function LabelRow({
           />
         </div>
       </td>
-      <td>
-        <input
-          type="text"
-          value={row.budget}
-          onChange={(event) => onBudgetChange(event.target.value)}
-          form="labels-form"
-          inputMode="decimal"
-          placeholder="0.00"
-          className="input input-compact"
-          aria-label={
-            row.id === null
-              ? "Monthly budget for new label"
-              : `Monthly budget for ${row.name}`
-          }
-        />
-      </td>
+      {showBudget ? (
+        <td>
+          <input
+            type="text"
+            value={row.budget}
+            onChange={(event) => onBudgetChange(event.target.value)}
+            form="labels-form"
+            inputMode="decimal"
+            placeholder="0.00"
+            className="input input-compact"
+            aria-label={
+              row.id === null
+                ? "Monthly budget for new label"
+                : `Monthly budget for ${row.name}`
+            }
+          />
+        </td>
+      ) : null}
       <td className="cell-actions">
         <div className="row-actions">
           <button

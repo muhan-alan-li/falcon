@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ReviewPage } from "./ReviewPage";
@@ -183,6 +184,73 @@ describe("ReviewPage", () => {
       });
     });
     expect(await screen.findByDisplayValue("Lunch")).toBeInTheDocument();
+  });
+
+  it("offers only money in labels for an income card", async () => {
+    let patched: unknown = null;
+    const income = { ...first, id: 13, amount_minor: 5000, payee: "Paycheck" };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("/api/v1/labels")) {
+          return json({
+            labels: [
+              { ...label, id: 1, name: "Food", kind: "out" },
+              {
+                id: 2,
+                user_id: 1,
+                name: "Salary",
+                kind: "in",
+                created_at: "2026-11-12T20:00:00Z",
+              },
+            ],
+          });
+        }
+        if (url.includes("/api/v1/budgets")) {
+          return json({ budgets: [] });
+        }
+        if (
+          url.includes("/api/v1/transactions?") &&
+          init?.method === undefined
+        ) {
+          return json({
+            transactions: [income],
+            total_count: 1,
+            included_count: 1,
+            total_minor: 5000,
+            limit: 0,
+            offset: 0,
+          });
+        }
+        if (
+          url.endsWith("/api/v1/transactions/13") &&
+          init?.method === "PATCH"
+        ) {
+          patched = JSON.parse(String(init.body));
+          return json({ ...income, reviewed: true, label_id: 2 });
+        }
+        return json({ error: { code: "not_found", message: "not found" } });
+      }),
+    );
+
+    renderReview();
+
+    const select = await screen.findByLabelText("Label");
+    expect(within(select).queryByRole("option", { name: "Food" })).toBeNull();
+    expect(
+      within(select).getByRole("option", { name: "Salary" }),
+    ).toBeInTheDocument();
+    fireEvent.change(select, { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Mark reviewed" }));
+
+    await waitFor(() => {
+      expect(patched).toEqual({
+        payee: "Paycheck",
+        label_id: 2,
+        reviewed: true,
+      });
+    });
   });
 
   it("skips a card without a PATCH and returns to it later", async () => {

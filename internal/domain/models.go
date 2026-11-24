@@ -46,11 +46,28 @@ type Import struct {
 	ImportedAt  time.Time `json:"imported_at"`
 }
 
-// Label is one spending category of a user.
+// LabelKind is the money direction of a label.
+type LabelKind string
+
+const (
+	LabelKindOut LabelKind = "out"
+	LabelKindIn  LabelKind = "in"
+)
+
+func (k LabelKind) Valid() bool {
+	switch k {
+	case LabelKindOut, LabelKindIn:
+		return true
+	}
+	return false
+}
+
+// Label is one category of a user. A label belongs to one money direction.
 type Label struct {
 	ID        int64     `json:"id"`
 	UserID    int64     `json:"user_id"`
 	Name      string    `json:"name"`
+	Kind      LabelKind `json:"kind"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -98,6 +115,7 @@ type TransactionFilter struct {
 	UserID         int64
 	AccountID      *int64
 	LabelID        *int64
+	Direction      LabelKind
 	Unlabeled      bool
 	From           string
 	To             string
@@ -158,6 +176,15 @@ type CategorySpend struct {
 	SharePct           int    `json:"share_pct"`
 }
 
+// CategoryIncome is the money in of one label in a month.
+type CategoryIncome struct {
+	LabelID          *int64 `json:"label_id"`
+	LabelName        string `json:"label_name"`
+	IncomeMinor      int64  `json:"income_minor"`
+	TransactionCount int    `json:"transaction_count"`
+	SharePct         int    `json:"share_pct"`
+}
+
 // MerchantSpend is the spend of one payee in a month.
 type MerchantSpend struct {
 	Payee            string `json:"payee"`
@@ -167,27 +194,28 @@ type MerchantSpend struct {
 
 // Dashboard holds the totals of one month.
 type Dashboard struct {
-	Month                string          `json:"month"`
-	Days                 int             `json:"days"`
-	MoneyIn              int64           `json:"money_in"`
-	MoneyOut             int64           `json:"money_out"`
-	Net                  int64           `json:"net"`
-	TransactionCount     int             `json:"transaction_count"`
-	ExpenseCount         int             `json:"expense_count"`
-	AverageDaily         int64           `json:"average_daily"`
-	LargestExpense       int64           `json:"largest_expense"`
-	NeedsReviewCount     int             `json:"needs_review_count"`
-	IncludesPending      bool            `json:"includes_pending"`
-	Categories           []CategorySpend `json:"categories"`
-	Merchants            []MerchantSpend `json:"merchants"`
-	Recent               []Transaction   `json:"recent"`
-	TotalBudgetMinor     int64           `json:"total_budget_minor"`
-	BudgetCount          int             `json:"budget_count"`
-	BudgetedSpendMinor   int64           `json:"budgeted_spend_minor"`
-	UnbudgetedSpendMinor int64           `json:"unbudgeted_spend_minor"`
-	BudgetPct            int             `json:"budget_pct"`
-	OverBudgetCount      int             `json:"over_budget_count"`
-	OverBudgetMinor      int64           `json:"over_budget_minor"`
+	Month                string           `json:"month"`
+	Days                 int              `json:"days"`
+	MoneyIn              int64            `json:"money_in"`
+	MoneyOut             int64            `json:"money_out"`
+	Net                  int64            `json:"net"`
+	TransactionCount     int              `json:"transaction_count"`
+	ExpenseCount         int              `json:"expense_count"`
+	AverageDaily         int64            `json:"average_daily"`
+	LargestExpense       int64            `json:"largest_expense"`
+	NeedsReviewCount     int              `json:"needs_review_count"`
+	IncludesPending      bool             `json:"includes_pending"`
+	Categories           []CategorySpend  `json:"categories"`
+	IncomeCategories     []CategoryIncome `json:"income_categories"`
+	Merchants            []MerchantSpend  `json:"merchants"`
+	Recent               []Transaction    `json:"recent"`
+	TotalBudgetMinor     int64            `json:"total_budget_minor"`
+	BudgetCount          int              `json:"budget_count"`
+	BudgetedSpendMinor   int64            `json:"budgeted_spend_minor"`
+	UnbudgetedSpendMinor int64            `json:"unbudgeted_spend_minor"`
+	BudgetPct            int              `json:"budget_pct"`
+	OverBudgetCount      int              `json:"over_budget_count"`
+	OverBudgetMinor      int64            `json:"over_budget_minor"`
 }
 
 // User is one person who signs in.

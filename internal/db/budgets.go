@@ -53,6 +53,9 @@ func (s *Store) SetBudget(ctx context.Context, labelID, amountMinor int64) (doma
 	if err != nil {
 		return domain.Budget{}, err
 	}
+	if label.Kind != domain.LabelKindOut {
+		return domain.Budget{}, domain.Invalid("label_id", "budget needs a money out label")
+	}
 	updated := parseNow()
 	_, err = s.DB.ExecContext(ctx, `
 		INSERT INTO budgets (label_id, amount_minor, updated_at)
@@ -84,8 +87,12 @@ func (s *Store) ReplaceBudgets(ctx context.Context, amounts map[int64]*int64) er
 		if amount != nil && *amount < 0 {
 			return domain.Invalid("amount_minor", "budget must be zero or more")
 		}
-		if _, err := s.GetLabel(ctx, labelID); err != nil {
+		label, err := s.GetLabel(ctx, labelID)
+		if err != nil {
 			return fmt.Errorf("label %d: %w", labelID, err)
+		}
+		if label.Kind != domain.LabelKindOut {
+			return domain.Invalid("label_id", "budget needs a money out label")
 		}
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
