@@ -262,7 +262,7 @@ func TestAPIList(t *testing.T) {
 	}
 	found := false
 	for _, tx := range got.Transactions {
-		if tx.Payee == "EXAMPLE COFFEE SHOP BURNABY" {
+		if tx.Payee == "EXAMPLE COFFEE SHOP VANCOUVER" {
 			found = true
 		}
 	}

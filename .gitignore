@@ -29,6 +29,15 @@ venv/
 
 # Machine-specific service values
 .env
+.env.*
+!.env.example
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# Cloudflare tooling state
+.wrangler/
 
 # Local seed data with real names and emails.
 db/seeds/*

@@ -123,9 +123,9 @@ and the import command. Then run it with `--apply`:
 
 ```sh
 python3 scripts/import_rbc_pdf.py --account "Example Visa" \
-    "samples/visa.pdf"
+    <statement.pdf>
 python3 scripts/import_rbc_pdf.py --account "Example Visa" --apply \
-    "samples/visa.pdf"
+    <statement.pdf>
 ```
 
 The script detects the statement type. It supports the Visa card statement and

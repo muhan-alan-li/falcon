@@ -70,7 +70,7 @@ func TestAmexParsePayeeSpaces(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "EXAMPLE COFFEE SHOP BURNABY"
+	want := "EXAMPLE COFFEE SHOP VANCOUVER"
 	if rows[0].Payee != want {
 		t.Fatalf("Payee = %q; want %q", rows[0].Payee, want)
 	}

@@ -316,8 +316,15 @@ func visaPDFFields(t *testing.T, accountID int64) map[string]string {
 	}
 }
 
+func samplePDFPath() string {
+	if path := os.Getenv("BUDGET_VISA_PDF"); path != "" {
+		return path
+	}
+	return "../../samples/visa.pdf"
+}
+
 func TestImportAcceptsRBCVisaPDF(t *testing.T) {
-	data, err := os.ReadFile("../../samples/visa.pdf")
+	data, err := os.ReadFile(samplePDFPath())
 	if err != nil {
 		t.Skipf("sample PDF is not available: %v", err)
 	}

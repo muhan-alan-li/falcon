@@ -16,7 +16,7 @@ The tool is a dry run by default. Pass --apply to write the CSV and import it.
 Example:
 
     python3 scripts/import_rbc_pdf.py --account "Example Visa" --apply \
-        "samples/visa.pdf"
+        <statement.pdf>
 """
 
 import argparse
